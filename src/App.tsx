@@ -4,12 +4,13 @@ import {
   CalendarDays,
   Moon,
   RefreshCw,
-  Sparkles,
+  Star,
   Sun,
   Trophy,
+  User,
   Zap,
 } from 'lucide-react';
-import type { GameDetailResponse, NormalizedGame } from './types/nba';
+import type { GameDetailResponse, GameState, NormalizedGame } from './types/nba';
 import type {
   LolMatchCardData,
   LolMatchDetailResponse,
@@ -27,6 +28,8 @@ import {
   useLolSchedule,
   useLolStandings,
 } from './hooks/useLolData';
+import { useUserFavorites } from './hooks/useUserFavorites';
+import { AuthModal } from './components/AuthModal';
 import { DateStrip } from './components/DateStrip';
 import { GameCard } from './components/GameCard';
 import { GameDetailSheet } from './components/GameDetailSheet';
@@ -42,7 +45,13 @@ export function App() {
   const todayBeijing = getBeijingToday();
   const [sport, setSport] = useState<SportMode>('nba');
   const [view, setView] = useState<'scores' | 'standings'>('scores');
+  const showDebugTools = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('debug') === '1';
+  }, []);
   const [simulate, setSimulate] = useState<boolean>(false);
+  const [onlyFavorites, setOnlyFavorites] = useState<boolean>(false);
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
 
   // NBA State
   const [selectedDate, setSelectedDate] = useState<string>(todayBeijing);
@@ -64,6 +73,39 @@ export function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
   }, [dark]);
+
+  // ==========================================================
+  // Auth & Dual-Track Favorite Teams State
+  // ==========================================================
+  const {
+    user,
+    favorites,
+    isFavorite,
+    toggleFavorite,
+    login,
+    register,
+    logout,
+  } = useUserFavorites();
+
+  const isFavoriteNba = useCallback(
+    (abbr: string) => isFavorite('nba', abbr),
+    [isFavorite]
+  );
+  const isFavoriteLol = useCallback(
+    (code: string) => isFavorite('lol', code),
+    [isFavorite]
+  );
+
+  const activeFavCount = useMemo(
+    () => favorites.filter((f) => f.sport === sport).length,
+    [favorites, sport]
+  );
+
+  useEffect(() => {
+    if (activeFavCount === 0 && onlyFavorites) {
+      setOnlyFavorites(false);
+    }
+  }, [activeFavCount, onlyFavorites]);
 
   // ==========================================================
   // NBA Data Hooks (paused cleanly when sport === 'lol')
@@ -160,10 +202,38 @@ export function App() {
     error: lolStandingsError,
   } = useLolStandings(sport === 'lol' && view === 'standings');
 
-  // Group LoL matches cleanly into Live vs Matchday Date sections
+  // ==========================================================
+  // Client-Side Favorite Pinning & Filtering (Zero Cache Split!)
+  // ==========================================================
+  const rawNbaGames = nbaBoard?.games ?? [];
+  const nbaGames = useMemo(() => {
+    const isGameFav = (g: NormalizedGame) =>
+      isFavoriteNba(g.away.abbr) || isFavoriteNba(g.home.abbr);
+
+    const source = onlyFavorites ? rawNbaGames.filter(isGameFav) : rawNbaGames;
+    const stateOrder: Record<GameState, number> = { in: 0, pre: 1, post: 2 };
+
+    return [...source].sort((a, b) => {
+      if (stateOrder[a.state] !== stateOrder[b.state]) {
+        return stateOrder[a.state] - stateOrder[b.state];
+      }
+      const aFav = isGameFav(a) ? 0 : 1;
+      const bFav = isGameFav(b) ? 0 : 1;
+      if (aFav !== bFav) return aFav - bFav;
+      return a.startTimeIso.localeCompare(b.startTimeIso);
+    });
+  }, [rawNbaGames, onlyFavorites, isFavoriteNba]);
+
+  const rawLolMatches = lolSched?.matches ?? [];
   const lolGrouped = useMemo(() => {
-    const matches = lolSched?.matches ?? [];
-    const liveList = matches.filter((m) => m.state === 'inProgress');
+    const isMatchFav = (m: LolMatchCardData) =>
+      isFavoriteLol(m.teamA.code) || isFavoriteLol(m.teamB.code);
+
+    const matches = onlyFavorites ? rawLolMatches.filter(isMatchFav) : rawLolMatches;
+    const sortFavFirst = (arr: LolMatchCardData[]) =>
+      [...arr].sort((a, b) => (isMatchFav(a) ? 0 : 1) - (isMatchFav(b) ? 0 : 1));
+
+    const liveList = sortFavFirst(matches.filter((m) => m.state === 'inProgress'));
     const rest = matches.filter((m) => m.state !== 'inProgress');
 
     const dateGroups: { date: string; label: string; items: LolMatchCardData[] }[] = [];
@@ -180,28 +250,30 @@ export function App() {
         dateGroups.push({ date: m.beijingDate, label, items: [m] });
       }
     }
-    return { liveList, dateGroups };
-  }, [lolSched, todayBeijing]);
+
+    for (const grp of dateGroups) {
+      grp.items = sortFavFirst(grp.items);
+    }
+
+    return { liveList, dateGroups, totalShown: matches.length };
+  }, [rawLolMatches, onlyFavorites, isFavoriteLol, todayBeijing]);
 
   // Desktop Left/Right arrow shortcut for NBA dates
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (sport !== 'nba' || selectedNbaGame || view !== 'scores') return;
+      if (sport !== 'nba' || selectedNbaGame || authModalOpen || view !== 'scores') return;
       if (e.key === 'ArrowLeft') setSelectedDate((d) => addDays(d, -1));
       else if (e.key === 'ArrowRight') setSelectedDate((d) => addDays(d, 1));
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sport, selectedNbaGame, view]);
+  }, [sport, selectedNbaGame, authModalOpen, view]);
 
-  const nbaGames = nbaBoard?.games ?? [];
-  const lolMatches = lolSched?.matches ?? [];
-  const sseConnected = sport === 'nba' ? nbaSse : lolSse;
   const lastPulseAt = sport === 'nba' ? nbaPulse : lolPulse;
-  const hasRealLive =
-    sport === 'nba'
-      ? nbaGames.some((g) => g.state === 'in' && !g.isSimulated)
-      : lolMatches.some((m) => m.state === 'inProgress' && !m.isSimulated);
+  const liveMatchCount =
+    sport === 'nba' ? nbaBoard?.liveCount ?? 0 : lolSched?.liveCount ?? 0;
+  const totalMatchCount =
+    sport === 'nba' ? rawNbaGames.length : rawLolMatches.length;
 
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
@@ -254,8 +326,8 @@ export function App() {
             </div>
           </div>
 
-          {/* Right Controls: View Tabs + Live Replay Toggle + Theme */}
-          <div className="flex items-center gap-2">
+          {/* Right Controls: View Tabs + Live Replay Toggle + Account + Theme */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <div className="inline-flex rounded-xl bg-zinc-200/70 p-0.5 dark:bg-zinc-800/90">
               {[
                 { id: 'scores' as const, label: '赛程', icon: CalendarDays },
@@ -288,24 +360,53 @@ export function App() {
               })}
             </div>
 
+            {showDebugTools && (
+              <button
+                type="button"
+                onClick={() => setSimulate((s) => !s)}
+                title="调试模式：模拟实时比分推送"
+                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
+                  simulate
+                    ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/40 dark:bg-emerald-400/15 dark:text-emerald-300'
+                    : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'
+                }`}
+              >
+                <Zap
+                  className={`h-3.5 w-3.5 ${
+                    simulate ? 'fill-emerald-500 text-emerald-500' : 'text-amber-500'
+                  }`}
+                />
+                <span className="hidden md:inline">
+                  {simulate ? '演练中' : '演练'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setSimulate((s) => !s)}
-              title="开启后服务端每 2.2 秒通过 SSE 推送实时比分/经济与选手状态变化"
-              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
-                simulate
-                  ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/40 dark:bg-emerald-400/15 dark:text-emerald-300'
-                  : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'
+              onClick={() => setAuthModalOpen(true)}
+              title={user ? `${user.username} · 管理关注主队` : '登录 / 管理关注主队'}
+              className={`relative flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
+                user
+                  ? 'border-zinc-900/15 bg-zinc-900 text-white hover:bg-zinc-800 dark:border-white/20 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200'
+                  : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-white'
               }`}
             >
-              <Zap
-                className={`h-3.5 w-3.5 ${
-                  simulate ? 'fill-emerald-500 text-emerald-500' : 'text-amber-500'
-                }`}
-              />
-              <span className="hidden sm:inline">
-                {simulate ? '实况演练中' : '实况演练'}
+              <User className="h-3.5 w-3.5" />
+              <span className="max-w-20 truncate">
+                {user ? user.username : '登录'}
               </span>
+              {favorites.length > 0 && (
+                <span
+                  className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums ${
+                    user
+                      ? 'bg-amber-400 text-zinc-950'
+                      : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {favorites.length}
+                </span>
+              )}
             </button>
 
             <button
@@ -331,7 +432,6 @@ export function App() {
             ) : (
               <LolRegionStrip
                 region={lolRegion}
-                ddVersion={lolSched?.ddVersion}
                 onSelectRegion={setLolRegion}
               />
             )}
@@ -343,70 +443,51 @@ export function App() {
       <main className="mx-auto max-w-5xl px-4 py-5 sm:px-6 sm:py-6">
         {view === 'scores' ? (
           <div className="space-y-4">
-            {/* Live Channel Status Bar */}
+            {/* Clean Match Summary + Favorites Filter Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
               <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      sseConnected
-                        ? 'bg-emerald-500'
-                        : 'bg-zinc-300 dark:bg-zinc-600'
-                    }`}
-                  />
-                  {simulate
-                    ? `SSE 毫秒级实况流已激活（每 2.2 秒动态推送 ${
-                        sport === 'nba' ? '末节战况' : '峡谷击杀与经济差'
-                      }）`
-                    : sseConnected
-                    ? `SSE 实时通道在线 · ${
-                        sport === 'nba' ? 'ESPN 源' : '拳头官方赛事源 (LPL/LCK)'
-                      }`
-                    : '正在连接实时通道…'}
-                </span>
+                {liveMatchCount > 0 ? (
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                    {liveMatchCount} 场进行中
+                  </span>
+                ) : totalMatchCount > 0 ? (
+                  <span className="tabular-nums">共 {totalMatchCount} 场比赛</span>
+                ) : (
+                  <span />
+                )}
               </div>
 
-              <button
-                type="button"
-                onClick={sport === 'nba' ? refreshNba : refreshLol}
-                className="inline-flex items-center gap-1 text-xs text-zinc-400 transition hover:text-zinc-700 dark:hover:text-zinc-200"
-              >
-                <RefreshCw key={lastPulseAt} className="h-3 w-3" />
-                <span>刷新</span>
-              </button>
-            </div>
-
-            {/* Off-hours / Off-season Interactive Demo Prompt */}
-            {!simulate &&
-              !hasRealLive &&
-              ((sport === 'nba' && nbaGames.length > 0) ||
-                (sport === 'lol' && lolMatches.length > 0)) && (
-                <motion.div
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200/80 bg-white/80 px-4 py-3 text-xs dark:border-zinc-800/90 dark:bg-zinc-900/70"
-                >
-                  <div className="flex items-center gap-2 text-zinc-600 dark:text-zinc-300">
-                    <Sparkles className="h-4 w-4 shrink-0 text-amber-500" />
-                    {sport === 'nba' ? (
-                      <span>
-                        当前处于休赛时段。想立即体验<strong>滚轮跳分、实时胜率条与动态球员统计</strong>？
-                      </span>
-                    ) : (
-                      <span>
-                        当前处于休赛期窗口。点击开启<strong>峡谷实况演练</strong>，体验实时击杀跳动、经济差拔河条与动态大龙战报！
-                      </span>
-                    )}
-                  </div>
+              <div className="flex items-center gap-3">
+                {activeFavCount > 0 && (
                   <button
                     type="button"
-                    onClick={() => setSimulate(true)}
-                    className="rounded-full bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-zinc-800 active:scale-95 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                    onClick={() => setOnlyFavorites((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold transition ${
+                      onlyFavorites
+                        ? 'border-amber-400/60 bg-amber-400/15 text-amber-700 dark:border-amber-400/40 dark:text-amber-300'
+                        : 'border-zinc-200 bg-white text-zinc-600 hover:border-amber-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'
+                    }`}
                   >
-                    开启实况演练 →
+                    <Star
+                      className={`h-3 w-3 ${
+                        onlyFavorites ? 'fill-amber-400 text-amber-500' : 'text-amber-400'
+                      }`}
+                    />
+                    <span>{onlyFavorites ? `只看关注 (${activeFavCount})` : `只看关注`}</span>
                   </button>
-                </motion.div>
-              )}
+                )}
+
+                <button
+                  type="button"
+                  onClick={sport === 'nba' ? refreshNba : refreshLol}
+                  className="inline-flex items-center gap-1 text-xs text-zinc-400 transition hover:text-zinc-700 dark:hover:text-zinc-200"
+                >
+                  <RefreshCw key={lastPulseAt} className="h-3 w-3" />
+                  <span>刷新</span>
+                </button>
+              </div>
+            </div>
 
             {/* ==================== NBA SCORES VIEW ==================== */}
             {sport === 'nba' ? (
@@ -433,31 +514,47 @@ export function App() {
               ) : nbaGames.length === 0 ? (
                 <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-200 bg-white/50 py-16 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
                   <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
-                    该日无 NBA 比赛安排
+                    {onlyFavorites && rawNbaGames.length > 0
+                      ? '该日暂无你关注的 NBA 主队比赛'
+                      : '该日无 NBA 比赛安排'}
                   </p>
                   <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
-                    （如遇感恩节或全明星休赛日，联盟不排比赛）
+                    {onlyFavorites && rawNbaGames.length > 0
+                      ? `当日共有 ${rawNbaGames.length} 场其它球队比赛`
+                      : '（如遇感恩节或全明星休赛日，联盟不排比赛）'}
                   </p>
                   <div className="mt-4 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDate(addDays(selectedDate, -1))}
-                      className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-                    >
-                      ← 看前一天
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDate(addDays(selectedDate, 1))}
-                      className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-                    >
-                      看后一天 →
-                    </button>
+                    {onlyFavorites && rawNbaGames.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyFavorites(false)}
+                        className="rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
+                      >
+                        查看当日全部比赛
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDate(addDays(selectedDate, -1))}
+                          className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                        >
+                          ← 看前一天
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDate(addDays(selectedDate, 1))}
+                          className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                        >
+                          看后一天 →
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               ) : (
                 <motion.div
-                  key={`nba-${selectedDate}`}
+                  key={`nba-${selectedDate}-${onlyFavorites ? 'fav' : 'all'}`}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.18 }}
@@ -468,6 +565,8 @@ export function App() {
                       key={g.id}
                       game={g}
                       onSelect={(chosen) => setSelectedNbaGame(chosen)}
+                      isFavoriteTeam={isFavoriteNba}
+                      onToggleFavorite={toggleFavorite}
                     />
                   ))}
                 </motion.div>
@@ -493,9 +592,26 @@ export function App() {
                   重试
                 </button>
               </div>
+            ) : lolGrouped.totalShown === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-200 bg-white/50 py-16 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
+                <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
+                  {onlyFavorites && rawLolMatches.length > 0
+                    ? '当前赛区列表暂无你关注的战队对局'
+                    : '暂无 LOL 赛程数据'}
+                </p>
+                {onlyFavorites && rawLolMatches.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setOnlyFavorites(false)}
+                    className="mt-4 rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
+                  >
+                    显示全部赛程
+                  </button>
+                )}
+              </div>
             ) : (
               <motion.div
-                key={`lol-${lolRegion}`}
+                key={`lol-${lolRegion}-${onlyFavorites ? 'fav' : 'all'}`}
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.18 }}
@@ -516,6 +632,8 @@ export function App() {
                             setSelectedLolGameNum(undefined);
                             setSelectedLolMatch(chosen);
                           }}
+                          isFavoriteTeam={isFavoriteLol}
+                          onToggleFavorite={toggleFavorite}
                         />
                       ))}
                     </div>
@@ -539,6 +657,8 @@ export function App() {
                             setSelectedLolGameNum(undefined);
                             setSelectedLolMatch(chosen);
                           }}
+                          isFavoriteTeam={isFavoriteLol}
+                          onToggleFavorite={toggleFavorite}
                         />
                       ))}
                     </div>
@@ -552,20 +672,22 @@ export function App() {
             data={nbaStandings}
             loading={nbaStandingsLoading}
             error={nbaStandingsError}
+            isFavoriteTeam={isFavoriteNba}
+            onToggleFavorite={toggleFavorite}
           />
         ) : (
           <LolStandingsView
             data={lolStandings}
             loading={lolStandingsLoading}
             error={lolStandingsError}
+            isFavoriteTeam={isFavoriteLol}
+            onToggleFavorite={toggleFavorite}
           />
         )}
       </main>
 
       <footer className="mx-auto max-w-5xl px-4 py-8 text-center text-[11px] text-zinc-400 dark:text-zinc-600">
-        {sport === 'nba'
-          ? '纯净无广告 · 键盘 ← → 快速切换日期 · 点击任意卡片查看球员正负值与胜率曲线'
-          : '纯净无广告 · 官方 LiveStats 数据源 · 点击任意系列赛查看每局分路对位、六神装与经济曲线'}
+        Newsflow Sports
       </footer>
 
       {/* NBA Detail Sheet */}
@@ -589,6 +711,18 @@ export function App() {
           setSelectedLolMatch(null);
           setSelectedLolGameNum(undefined);
         }}
+      />
+
+      {/* Account Auth & Favorite Teams Modal */}
+      <AuthModal
+        open={authModalOpen}
+        user={user}
+        favorites={favorites}
+        onClose={() => setAuthModalOpen(false)}
+        onLogin={login}
+        onRegister={register}
+        onLogout={logout}
+        onToggleFavorite={toggleFavorite}
       />
     </div>
   );

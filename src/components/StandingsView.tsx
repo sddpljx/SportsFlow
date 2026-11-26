@@ -1,14 +1,26 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
+import { Star } from 'lucide-react';
 import type { StandingEntry, StandingsResponse } from '../types/nba';
+import type { FavoriteTeam } from '../types/user';
 
 interface StandingsViewProps {
   data: StandingsResponse | null;
   loading: boolean;
   error: string | null;
+  isFavoriteTeam?: (teamKey: string) => boolean;
+  onToggleFavorite?: (team: FavoriteTeam) => void;
 }
 
-function ConferenceTable({ entries }: { entries: StandingEntry[] }) {
+function ConferenceTable({
+  entries,
+  isFavoriteTeam,
+  onToggleFavorite,
+}: {
+  entries: StandingEntry[];
+  isFavoriteTeam?: (teamKey: string) => boolean;
+  onToggleFavorite?: (team: FavoriteTeam) => void;
+}) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-zinc-200/80 bg-white shadow-2xs dark:border-zinc-800 dark:bg-zinc-900">
       <table className="w-full border-collapse text-xs">
@@ -31,18 +43,27 @@ function ConferenceTable({ entries }: { entries: StandingEntry[] }) {
           {entries.map((row) => {
             const isPlayoffCutoff = row.seed === 6;
             const isPlayInCutoff = row.seed === 10;
+            const fav = Boolean(isFavoriteTeam?.(row.team.abbr));
 
             return (
               <tr
                 key={row.team.id}
                 className={`transition-colors hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 ${
+                  fav ? 'bg-amber-50/45 dark:bg-amber-500/[0.06]' : ''
+                } ${
                   isPlayoffCutoff || isPlayInCutoff
                     ? 'border-b-2 border-dashed border-zinc-300 dark:border-zinc-700'
                     : 'border-b border-zinc-100 dark:border-zinc-800/70'
                 }`}
               >
-                <td className="sticky left-0 z-10 bg-white px-3 py-2.5 dark:bg-zinc-900">
-                  <div className="flex items-center gap-2.5">
+                <td
+                  className={`sticky left-0 z-10 px-3 py-2.5 ${
+                    fav
+                      ? 'bg-amber-50/95 dark:bg-zinc-900'
+                      : 'bg-white dark:bg-zinc-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
                     <span
                       className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] font-bold tabular-nums ${
                         row.seed <= 6
@@ -63,6 +84,27 @@ function ConferenceTable({ entries }: { entries: StandingEntry[] }) {
                     <span className="font-semibold text-zinc-900 whitespace-nowrap dark:text-zinc-100">
                       {row.team.nameCn}
                     </span>
+                    {onToggleFavorite && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onToggleFavorite({
+                            sport: 'nba',
+                            teamKey: row.team.abbr,
+                            teamName: row.team.nameCn,
+                            teamLogo: row.team.logo,
+                          })
+                        }
+                        aria-label={fav ? `取消关注${row.team.nameCn}` : `关注${row.team.nameCn}`}
+                        className={`rounded-full p-0.5 transition active:scale-90 ${
+                          fav
+                            ? 'text-amber-400'
+                            : 'text-zinc-300 hover:text-amber-400 dark:text-zinc-600 dark:hover:text-amber-400'
+                        }`}
+                      >
+                        <Star className={`h-3.5 w-3.5 ${fav ? 'fill-amber-400' : ''}`} />
+                      </button>
+                    )}
                   </div>
                 </td>
                 <td className="px-2.5 py-2.5 text-right font-semibold text-zinc-900 tabular-nums whitespace-nowrap dark:text-zinc-100">
@@ -114,7 +156,13 @@ function ConferenceTable({ entries }: { entries: StandingEntry[] }) {
   );
 }
 
-export function StandingsView({ data, loading, error }: StandingsViewProps) {
+export function StandingsView({
+  data,
+  loading,
+  error,
+  isFavoriteTeam,
+  onToggleFavorite,
+}: StandingsViewProps) {
   const [conf, setConf] = useState<'west' | 'east'>('west');
 
   if (loading && !data) {
@@ -190,7 +238,11 @@ export function StandingsView({ data, loading, error }: StandingsViewProps) {
         </div>
       </div>
 
-      <ConferenceTable entries={conf === 'west' ? data.west : data.east} />
+      <ConferenceTable
+        entries={conf === 'west' ? data.west : data.east}
+        isFavoriteTeam={isFavoriteTeam}
+        onToggleFavorite={onToggleFavorite}
+      />
     </motion.div>
   );
 }

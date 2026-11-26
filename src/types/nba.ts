@@ -50,6 +50,7 @@ export interface ScoreboardResponse {
   simulate: boolean;
   fetchedAt: string;
   fromCache: boolean;
+  immutable?: boolean;
 }
 
 export interface PlayerStatLine {

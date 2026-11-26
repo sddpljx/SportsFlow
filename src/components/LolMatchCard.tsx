@@ -1,11 +1,14 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronRight, Swords, Zap } from 'lucide-react';
+import { ChevronRight, Star, Swords, Zap } from 'lucide-react';
 import type { LolMatchCardData, LolTeamSide } from '../types/lol';
+import type { FavoriteTeam } from '../types/user';
 import { RollingNumber } from './RollingNumber';
 
 interface LolMatchCardProps {
   match: LolMatchCardData;
   onSelect: (match: LolMatchCardData) => void;
+  isFavoriteTeam?: (teamKey: string) => boolean;
+  onToggleFavorite?: (team: FavoriteTeam) => void;
 }
 
 function formatGoldK(gold: number): string {
@@ -19,6 +22,8 @@ function LolTeamRow({
   isCompleted,
   isSeriesWinner,
   isScoringSide,
+  isFavorite,
+  onToggleFavorite,
 }: {
   side: LolTeamSide;
   winsNeeded: number;
@@ -26,6 +31,8 @@ function LolTeamRow({
   isCompleted: boolean;
   isSeriesWinner: boolean;
   isScoringSide: boolean;
+  isFavorite: boolean;
+  onToggleFavorite?: () => void;
 }) {
   const dimmed = isCompleted && !isSeriesWinner;
 
@@ -79,6 +86,25 @@ function LolTeamRow({
                 ))}
               </div>
             )}
+
+            {onToggleFavorite && side.code !== 'TBD' && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleFavorite();
+                }}
+                aria-label={isFavorite ? `取消关注 ${side.code}` : `关注 ${side.code}`}
+                title={isFavorite ? `已关注 ${side.code}（点击取消）` : `关注 ${side.code}`}
+                className={`rounded-full p-0.5 transition active:scale-90 ${
+                  isFavorite
+                    ? 'text-amber-400'
+                    : 'text-zinc-300 opacity-65 hover:text-amber-400 hover:opacity-100 dark:text-zinc-600 dark:hover:text-amber-400'
+                }`}
+              >
+                <Star className={`h-3.5 w-3.5 ${isFavorite ? 'fill-amber-400' : ''}`} />
+              </button>
+            )}
           </div>
           <div className="truncate text-[11px] text-zinc-400 dark:text-zinc-500">
             {side.name}
@@ -111,12 +137,20 @@ function matchHasScore(isLive: boolean, isCompleted: boolean) {
   return isLive || isCompleted;
 }
 
-export function LolMatchCard({ match, onSelect }: LolMatchCardProps) {
+export function LolMatchCard({
+  match,
+  onSelect,
+  isFavoriteTeam,
+  onToggleFavorite,
+}: LolMatchCardProps) {
   const isLive = match.state === 'inProgress';
   const isCompleted = match.state === 'completed';
   const winsNeeded = Math.ceil(match.bestOf / 2);
   const aWon = isCompleted && match.teamA.gameWins > match.teamB.gameWins;
   const bWon = isCompleted && match.teamB.gameWins > match.teamA.gameWins;
+  const aFav = match.teamA.code !== 'TBD' && Boolean(isFavoriteTeam?.(match.teamA.code));
+  const bFav = match.teamB.code !== 'TBD' && Boolean(isFavoriteTeam?.(match.teamB.code));
+  const hasFav = aFav || bFav;
   const rift = match.liveRift;
 
   const totalGold = rift ? rift.blueGold + rift.redGold || 1 : 1;
@@ -143,6 +177,8 @@ export function LolMatchCard({ match, onSelect }: LolMatchCardProps) {
       className={`group relative cursor-pointer overflow-hidden rounded-2xl border bg-white p-4 transition-shadow select-none hover:shadow-md dark:bg-zinc-900/95 ${
         isLive
           ? 'border-emerald-500/35 shadow-sm shadow-emerald-500/5 dark:border-emerald-500/30'
+          : hasFav
+          ? 'border-amber-400/55 shadow-2xs dark:border-amber-500/35'
           : 'border-zinc-200/80 shadow-2xs dark:border-zinc-800/90'
       }`}
     >
@@ -201,6 +237,18 @@ export function LolMatchCard({ match, onSelect }: LolMatchCardProps) {
           isCompleted={isCompleted}
           isSeriesWinner={aWon}
           isScoringSide={rift?.scoringSide === 'teamA'}
+          isFavorite={aFav}
+          onToggleFavorite={
+            onToggleFavorite
+              ? () =>
+                  onToggleFavorite({
+                    sport: 'lol',
+                    teamKey: match.teamA.code,
+                    teamName: match.teamA.name,
+                    teamLogo: match.teamA.logo,
+                  })
+              : undefined
+          }
         />
         <LolTeamRow
           side={match.teamB}
@@ -209,6 +257,18 @@ export function LolMatchCard({ match, onSelect }: LolMatchCardProps) {
           isCompleted={isCompleted}
           isSeriesWinner={bWon}
           isScoringSide={rift?.scoringSide === 'teamB'}
+          isFavorite={bFav}
+          onToggleFavorite={
+            onToggleFavorite
+              ? () =>
+                  onToggleFavorite({
+                    sport: 'lol',
+                    teamKey: match.teamB.code,
+                    teamName: match.teamB.name,
+                    teamLogo: match.teamB.logo,
+                  })
+              : undefined
+          }
         />
       </div>
 

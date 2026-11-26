@@ -1,14 +1,26 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
+import { Star } from 'lucide-react';
 import type { LolStandingGroup, LolStandingsResponse } from '../types/lol';
+import type { FavoriteTeam } from '../types/user';
 
 interface LolStandingsViewProps {
   data: LolStandingsResponse | null;
   loading: boolean;
   error: string | null;
+  isFavoriteTeam?: (teamKey: string) => boolean;
+  onToggleFavorite?: (team: FavoriteTeam) => void;
 }
 
-function GroupCard({ group }: { group: LolStandingGroup }) {
+function GroupCard({
+  group,
+  isFavoriteTeam,
+  onToggleFavorite,
+}: {
+  group: LolStandingGroup;
+  isFavoriteTeam?: (teamKey: string) => boolean;
+  onToggleFavorite?: (team: FavoriteTeam) => void;
+}) {
   return (
     <div className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-2xs dark:border-zinc-800 dark:bg-zinc-900">
       <div className="flex items-center justify-between border-b border-zinc-100 bg-zinc-50/80 px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/50">
@@ -27,59 +39,92 @@ function GroupCard({ group }: { group: LolStandingGroup }) {
           </tr>
         </thead>
         <tbody>
-          {group.rows.map((row, idx) => (
-            <tr
-              key={`${row.team.id}-${idx}`}
-              className="border-b border-zinc-100 last:border-b-0 hover:bg-zinc-50/80 dark:border-zinc-800/60 dark:hover:bg-zinc-800/35"
-            >
-              <td className="px-3.5 py-2.5">
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] font-bold tabular-nums ${
-                      row.ordinal <= 2
-                        ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
-                        : row.ordinal <= 4
-                        ? 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300'
-                        : 'text-zinc-400 dark:text-zinc-500'
-                    }`}
-                  >
-                    {row.ordinal}
-                  </span>
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-900 p-1 ring-1 ring-black/10 dark:bg-zinc-800 dark:ring-white/10">
-                    {row.team.logo && (
-                      <img
-                        src={row.team.logo}
-                        alt={row.team.code}
-                        loading="lazy"
-                        className="h-full w-full object-contain"
-                      />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <span className="font-bold text-zinc-900 dark:text-zinc-100">
-                      {row.team.code}
+          {group.rows.map((row, idx) => {
+            const fav =
+              row.team.code !== 'TBD' && Boolean(isFavoriteTeam?.(row.team.code));
+            return (
+              <tr
+                key={`${row.team.id}-${idx}`}
+                className={`border-b border-zinc-100 last:border-b-0 hover:bg-zinc-50/80 dark:border-zinc-800/60 dark:hover:bg-zinc-800/35 ${
+                  fav ? 'bg-amber-50/45 dark:bg-amber-500/[0.06]' : ''
+                }`}
+              >
+                <td className="px-3.5 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] font-bold tabular-nums ${
+                        row.ordinal <= 2
+                          ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+                          : row.ordinal <= 4
+                          ? 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300'
+                          : 'text-zinc-400 dark:text-zinc-500'
+                      }`}
+                    >
+                      {row.ordinal}
                     </span>
-                    <span className="ml-1.5 hidden text-[11px] text-zinc-400 sm:inline">
-                      {row.team.name}
-                    </span>
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-900 p-1 ring-1 ring-black/10 dark:bg-zinc-800 dark:ring-white/10">
+                      {row.team.logo && (
+                        <img
+                          src={row.team.logo}
+                          alt={row.team.code}
+                          loading="lazy"
+                          className="h-full w-full object-contain"
+                        />
+                      )}
+                    </div>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="font-bold text-zinc-900 dark:text-zinc-100">
+                        {row.team.code}
+                      </span>
+                      <span className="hidden truncate text-[11px] text-zinc-400 sm:inline">
+                        {row.team.name}
+                      </span>
+                      {onToggleFavorite && row.team.code && row.team.code !== 'TBD' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onToggleFavorite({
+                              sport: 'lol',
+                              teamKey: row.team.code,
+                              teamName: row.team.name,
+                              teamLogo: row.team.logo,
+                            })
+                          }
+                          aria-label={fav ? `取消关注 ${row.team.code}` : `关注 ${row.team.code}`}
+                          className={`rounded-full p-0.5 transition active:scale-90 ${
+                            fav
+                              ? 'text-amber-400'
+                              : 'text-zinc-300 hover:text-amber-400 dark:text-zinc-600 dark:hover:text-amber-400'
+                          }`}
+                        >
+                          <Star className={`h-3.5 w-3.5 ${fav ? 'fill-amber-400' : ''}`} />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </td>
-              <td className="px-3 py-2.5 text-right font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
-                {row.wins}-{row.losses}
-              </td>
-              <td className="px-3.5 py-2.5 text-right text-zinc-500 tabular-nums dark:text-zinc-400">
-                {row.winPct}
-              </td>
-            </tr>
-          ))}
+                </td>
+                <td className="px-3 py-2.5 text-right font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
+                  {row.wins}-{row.losses}
+                </td>
+                <td className="px-3.5 py-2.5 text-right text-zinc-500 tabular-nums dark:text-zinc-400">
+                  {row.winPct}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
   );
 }
 
-export function LolStandingsView({ data, loading, error }: LolStandingsViewProps) {
+export function LolStandingsView({
+  data,
+  loading,
+  error,
+  isFavoriteTeam,
+  onToggleFavorite,
+}: LolStandingsViewProps) {
   const [league, setLeague] = useState<'lpl' | 'lck'>('lpl');
 
   if (loading && !data) {
@@ -152,7 +197,12 @@ export function LolStandingsView({ data, loading, error }: LolStandingsViewProps
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {activeBlock.groups.map((grp, i) => (
-          <GroupCard key={`${grp.groupName}-${i}`} group={grp} />
+          <GroupCard
+            key={`${grp.groupName}-${i}`}
+            group={grp}
+            isFavoriteTeam={isFavoriteTeam}
+            onToggleFavorite={onToggleFavorite}
+          />
         ))}
       </div>
     </motion.div>

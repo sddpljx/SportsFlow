@@ -13,11 +13,22 @@ import {
   getLolSchedule,
   getLolStandings,
 } from './adapters/riot-lol';
+import { authApp } from './auth';
+import { apiCache } from './cache';
+import { streamHub } from './stream-hub';
 import type { LolRegionFilter } from '../src/types/lol';
 
 const app = new Hono();
 
-app.use('/api/*', cors());
+app.use(
+  '/api/*',
+  cors({
+    origin: (origin) => origin || '*',
+    credentials: true,
+  })
+);
+
+app.route('/api', authApp);
 
 app.get('/api/health', (c) =>
   c.json({
@@ -26,6 +37,8 @@ app.get('/api/health', (c) =>
     sports: ['nba', 'lol'],
     todayBeijing: getTodayBeijingDate(),
     uptimeSec: Math.round(process.uptime()),
+    cache: apiCache.stats(),
+    streamHub: streamHub.stats(),
   })
 );
 
@@ -67,51 +80,83 @@ app.get('/api/nba/stream', (c) => {
   const date = c.req.query('date') || getTodayBeijingDate();
   const simulate = c.req.query('simulate') === '1';
   const watchGameId = c.req.query('gameId') || '';
+  const modeTag = simulate ? 'sim' : 'real';
 
   return streamSSE(c, async (stream) => {
     let closed = false;
-    stream.onAbort(() => {
-      closed = true;
-    });
+    let writeQueue = Promise.resolve();
 
-    const intervalMs = simulate ? 2200 : 12000;
-    let seq = 0;
-
-    while (!closed) {
-      try {
-        const board = await getScoreboardByBeijingDate(date, simulate);
-        await stream.writeSSE({
-          event: 'scoreboard',
-          id: String(++seq),
-          data: JSON.stringify(board),
-        });
-
-        if (watchGameId && (simulate || board.liveCount > 0)) {
-          try {
-            const detail = await getGameDetail(watchGameId, simulate);
-            await stream.writeSSE({
-              event: 'gameDetail',
-              id: String(++seq),
-              data: JSON.stringify(detail),
-            });
-          } catch {
-            // Ignore transient detail error
+    const enqueueSSE = (msg: { event: string; id?: string; data: string }) => {
+      if (closed) return;
+      writeQueue = writeQueue
+        .then(async () => {
+          if (!closed) {
+            await stream.writeSSE(msg);
           }
-        }
-      } catch (err: any) {
-        await stream.writeSSE({
+        })
+        .catch(() => {
+          closed = true;
+        });
+    };
+
+    const unsubBoard = streamHub.subscribe(
+      {
+        key: `nba:board:${date}:${modeTag}`,
+        eventName: 'scoreboard',
+        fetcher: () => getScoreboardByBeijingDate(date, simulate),
+        resolveIntervalMs: (board) => {
+          if (simulate) return 2200;
+          if (board.immutable) return null;
+          return board.liveCount > 0 ? 10_000 : 60_000;
+        },
+      },
+      (event, payloadJson, seq) => {
+        enqueueSSE({ event, id: String(seq), data: payloadJson });
+      },
+      (errMessage) => {
+        enqueueSSE({
           event: 'streamError',
-          data: JSON.stringify({ message: err?.message || 'Upstream error' }),
+          data: JSON.stringify({ message: errMessage }),
         });
       }
+    );
 
-      const steps = Math.ceil(intervalMs / 1000);
-      for (let i = 0; i < steps && !closed; i++) {
-        await stream.sleep(Math.min(1000, intervalMs - i * 1000));
-        if (!closed && i > 0 && i % 7 === 0) {
-          await stream.writeSSE({ event: 'ping', data: 'ok' });
+    const unsubDetail = watchGameId
+      ? streamHub.subscribe(
+          {
+            key: `nba:game:${watchGameId}:${modeTag}`,
+            eventName: 'gameDetail',
+            fetcher: () => getGameDetail(watchGameId, simulate),
+            resolveIntervalMs: (detail) => {
+              if (simulate) return 2200;
+              if (detail.game.state === 'post') return null;
+              return detail.game.state === 'in' ? 10_000 : 60_000;
+            },
+          },
+          (event, payloadJson, seq) => {
+            enqueueSSE({ event, id: String(seq), data: payloadJson });
+          }
+        )
+      : null;
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      unsubBoard();
+      unsubDetail?.();
+    };
+
+    stream.onAbort(cleanup);
+
+    try {
+      while (!closed) {
+        await stream.sleep(15_000);
+        if (!closed) {
+          enqueueSSE({ event: 'ping', data: 'ok' });
         }
       }
+    } finally {
+      cleanup();
     }
   });
 });
@@ -156,51 +201,82 @@ app.get('/api/lol/stream', (c) => {
   const simulate = c.req.query('simulate') === '1';
   const watchMatchId = c.req.query('matchId') || '';
   const watchGameNum = c.req.query('game') ? Number(c.req.query('game')) : undefined;
+  const modeTag = simulate ? 'sim' : 'real';
 
   return streamSSE(c, async (stream) => {
     let closed = false;
-    stream.onAbort(() => {
-      closed = true;
-    });
+    let writeQueue = Promise.resolve();
 
-    const intervalMs = simulate ? 2200 : 12000;
-    let seq = 0;
-
-    while (!closed) {
-      try {
-        const sched = await getLolSchedule(region, simulate);
-        await stream.writeSSE({
-          event: 'lolSchedule',
-          id: String(++seq),
-          data: JSON.stringify(sched),
-        });
-
-        if (watchMatchId && (simulate || sched.liveCount > 0)) {
-          try {
-            const detail = await getLolMatchDetail(watchMatchId, watchGameNum, simulate);
-            await stream.writeSSE({
-              event: 'lolMatchDetail',
-              id: String(++seq),
-              data: JSON.stringify(detail),
-            });
-          } catch {
-            // Ignore transient detail error
+    const enqueueSSE = (msg: { event: string; id?: string; data: string }) => {
+      if (closed) return;
+      writeQueue = writeQueue
+        .then(async () => {
+          if (!closed) {
+            await stream.writeSSE(msg);
           }
-        }
-      } catch (err: any) {
-        await stream.writeSSE({
+        })
+        .catch(() => {
+          closed = true;
+        });
+    };
+
+    const unsubSched = streamHub.subscribe(
+      {
+        key: `lol:sched:${region}:${modeTag}`,
+        eventName: 'lolSchedule',
+        fetcher: () => getLolSchedule(region, simulate),
+        resolveIntervalMs: (sched) => {
+          if (simulate) return 2200;
+          return sched.liveCount > 0 ? 12_000 : 60_000;
+        },
+      },
+      (event, payloadJson, seq) => {
+        enqueueSSE({ event, id: String(seq), data: payloadJson });
+      },
+      (errMessage) => {
+        enqueueSSE({
           event: 'streamError',
-          data: JSON.stringify({ message: err?.message || 'Upstream LoL error' }),
+          data: JSON.stringify({ message: errMessage }),
         });
       }
+    );
 
-      const steps = Math.ceil(intervalMs / 1000);
-      for (let i = 0; i < steps && !closed; i++) {
-        await stream.sleep(Math.min(1000, intervalMs - i * 1000));
-        if (!closed && i > 0 && i % 7 === 0) {
-          await stream.writeSSE({ event: 'ping', data: 'ok' });
+    const unsubDetail = watchMatchId
+      ? streamHub.subscribe(
+          {
+            key: `lol:match:${watchMatchId}:g${watchGameNum ?? 'auto'}:${modeTag}`,
+            eventName: 'lolMatchDetail',
+            fetcher: () => getLolMatchDetail(watchMatchId, watchGameNum, simulate),
+            resolveIntervalMs: (detail) => {
+              if (simulate) return 2200;
+              if (detail.match.state === 'completed') return null;
+              return detail.match.state === 'inProgress' ? 10_000 : 60_000;
+            },
+          },
+          (event, payloadJson, seq) => {
+            enqueueSSE({ event, id: String(seq), data: payloadJson });
+          }
+        )
+      : null;
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      unsubSched();
+      unsubDetail?.();
+    };
+
+    stream.onAbort(cleanup);
+
+    try {
+      while (!closed) {
+        await stream.sleep(15_000);
+        if (!closed) {
+          enqueueSSE({ event: 'ping', data: 'ok' });
         }
       }
+    } finally {
+      cleanup();
     }
   });
 });

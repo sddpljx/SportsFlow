@@ -1,11 +1,14 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronRight, Zap } from 'lucide-react';
+import { ChevronRight, Star, Zap } from 'lucide-react';
 import type { NormalizedGame, TeamSide } from '../types/nba';
+import type { FavoriteTeam } from '../types/user';
 import { RollingNumber } from './RollingNumber';
 
 interface GameCardProps {
   game: NormalizedGame;
   onSelect: (game: NormalizedGame) => void;
+  isFavoriteTeam?: (teamKey: string) => boolean;
+  onToggleFavorite?: (team: FavoriteTeam) => void;
 }
 
 function TeamRow({
@@ -13,11 +16,15 @@ function TeamRow({
   isLive,
   isPost,
   isScoringSide,
+  isFavorite,
+  onToggleFavorite,
 }: {
   side: TeamSide;
   isLive: boolean;
   isPost: boolean;
   isScoringSide: boolean;
+  isFavorite: boolean;
+  onToggleFavorite?: () => void;
 }) {
   const dimmed = isPost && !side.winner;
 
@@ -40,7 +47,7 @@ function TeamRow({
         </div>
 
         <div className="min-w-0">
-          <div className="flex items-baseline gap-1.5">
+          <div className="flex items-center gap-1.5">
             <span
               className={`truncate text-[15px] font-semibold tracking-tight transition-colors ${
                 dimmed
@@ -53,6 +60,26 @@ function TeamRow({
             <span className="text-[11px] font-medium text-zinc-400 tabular-nums dark:text-zinc-500">
               {side.abbr}
             </span>
+            {onToggleFavorite && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleFavorite();
+                }}
+                aria-label={isFavorite ? `取消关注${side.nameCn}` : `关注${side.nameCn}`}
+                title={isFavorite ? `已关注 ${side.nameCn}（点击取消）` : `关注 ${side.nameCn}`}
+                className={`rounded-full p-0.5 transition active:scale-90 ${
+                  isFavorite
+                    ? 'text-amber-400'
+                    : 'text-zinc-300 opacity-65 hover:text-amber-400 hover:opacity-100 dark:text-zinc-600 dark:hover:text-amber-400'
+                }`}
+              >
+                <Star
+                  className={`h-3.5 w-3.5 ${isFavorite ? 'fill-amber-400' : ''}`}
+                />
+              </button>
+            )}
           </div>
           {side.record && (
             <div className="text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
@@ -83,9 +110,17 @@ function TeamRow({
   );
 }
 
-export function GameCard({ game, onSelect }: GameCardProps) {
+export function GameCard({
+  game,
+  onSelect,
+  isFavoriteTeam,
+  onToggleFavorite,
+}: GameCardProps) {
   const isLive = game.state === 'in';
   const isPost = game.state === 'post';
+  const awayFav = Boolean(isFavoriteTeam?.(game.away.abbr));
+  const homeFav = Boolean(isFavoriteTeam?.(game.home.abbr));
+  const hasFav = awayFav || homeFav;
   const hasLinescores =
     game.away.linescores.length > 0 && game.home.linescores.length > 0;
 
@@ -114,6 +149,8 @@ export function GameCard({ game, onSelect }: GameCardProps) {
       className={`group relative cursor-pointer overflow-hidden rounded-2xl border bg-white p-4 transition-shadow select-none hover:shadow-md dark:bg-zinc-900/95 ${
         isLive
           ? 'border-emerald-500/35 shadow-sm shadow-emerald-500/5 dark:border-emerald-500/30'
+          : hasFav
+          ? 'border-amber-400/55 shadow-2xs dark:border-amber-500/35'
           : 'border-zinc-200/80 shadow-2xs dark:border-zinc-800/90'
       }`}
     >
@@ -169,12 +206,36 @@ export function GameCard({ game, onSelect }: GameCardProps) {
           isLive={isLive}
           isPost={isPost}
           isScoringSide={game.scoringSide === 'away'}
+          isFavorite={awayFav}
+          onToggleFavorite={
+            onToggleFavorite
+              ? () =>
+                  onToggleFavorite({
+                    sport: 'nba',
+                    teamKey: game.away.abbr,
+                    teamName: game.away.nameCn,
+                    teamLogo: game.away.logo,
+                  })
+              : undefined
+          }
         />
         <TeamRow
           side={game.home}
           isLive={isLive}
           isPost={isPost}
           isScoringSide={game.scoringSide === 'home'}
+          isFavorite={homeFav}
+          onToggleFavorite={
+            onToggleFavorite
+              ? () =>
+                  onToggleFavorite({
+                    sport: 'nba',
+                    teamKey: game.home.abbr,
+                    teamName: game.home.nameCn,
+                    teamLogo: game.home.logo,
+                  })
+              : undefined
+          }
         />
       </div>
 

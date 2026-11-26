@@ -111,9 +111,11 @@ export function useScoreboard(
     };
   }, [enabled, cacheKey, date, simulate, fetchBoard]);
 
-  // Real-time SSE stream subscription
+  const isImmutableDay = Boolean(data?.immutable) && !simulate;
+
+  // Real-time SSE stream subscription (automatically skipped for immutable historical dates!)
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || isImmutableDay) {
       setSseConnected(false);
       return;
     }
@@ -163,7 +165,7 @@ export function useScoreboard(
       es.close();
       setSseConnected(false);
     };
-  }, [enabled, date, simulate, selectedGameId]);
+  }, [enabled, isImmutableDay, date, simulate, selectedGameId]);
 
   const manualRefresh = useCallback(async () => {
     const fresh = await fetchBoard(date, simulate, false);

@@ -212,6 +212,7 @@ function normalizeEvent(ev: any): NormalizedGame | null {
 }
 
 async function fetchDayEventsRaw(compactUsDate: string): Promise<any[]> {
+  const safeCutoffUs = toCompactDate(shiftDate(getTodayBeijingDate(), -2));
   const { data } = await apiCache.getOrFetch(
     `espn:scoreboard:raw:${compactUsDate}`,
     12_000,
@@ -219,7 +220,39 @@ async function fetchDayEventsRaw(compactUsDate: string): Promise<any[]> {
       const json = await fetchJson(`${ESPN_SCOREBOARD_URL}?dates=${compactUsDate}`);
       return Array.isArray(json?.events) ? json.events : [];
     },
-    60_000
+    {
+      staleMs: 120_000,
+      resolvePolicy: (events) => {
+        const states: string[] = events.map((e: any) =>
+          String(
+            e?.competitions?.[0]?.status?.type?.state || e?.status?.type?.state || ''
+          )
+        );
+        if (states.includes('in')) {
+          return { ttlMs: 10_000, staleMs: 45_000 };
+        }
+        const allPost = events.length > 0 && states.every((s) => s === 'post');
+        if (compactUsDate <= safeCutoffUs && (allPost || events.length === 0)) {
+          return { immutable: true, ttlMs: 86_400_000 };
+        }
+        if (allPost) {
+          return { ttlMs: 300_000, staleMs: 1800_000 };
+        }
+        // Scheduled ('pre') or empty future day
+        const now = Date.now();
+        let minTipoffDelta = Infinity;
+        for (const ev of events) {
+          const ms = Date.parse(ev?.date || '');
+          if (Number.isFinite(ms) && ms > now) {
+            minTipoffDelta = Math.min(minTipoffDelta, ms - now);
+          }
+        }
+        if (minTipoffDelta <= 30 * 60_000) {
+          return { ttlMs: 20_000, staleMs: 60_000 };
+        }
+        return { ttlMs: 300_000, staleMs: 1800_000 };
+      },
+    }
   );
   return data;
 }
@@ -398,7 +431,11 @@ export async function getScoreboardByBeijingDate(
   const usSameDay = toCompactDate(beijingDate);
 
   const cacheKey = `nba:scoreboard:bj:${beijingDate}`;
-  const { data: baseGames, fromCache } = await apiCache.getOrFetch(
+  const {
+    data: baseGames,
+    fromCache,
+    immutable,
+  } = await apiCache.getOrFetch(
     cacheKey,
     12_000,
     async () => {
@@ -431,7 +468,38 @@ export async function getScoreboardByBeijingDate(
 
       return merged;
     },
-    45_000
+    {
+      staleMs: 60_000,
+      resolvePolicy: (games) => {
+        const todayBj = getTodayBeijingDate();
+        if (games.some((g) => g.state === 'in')) {
+          return { ttlMs: 10_000, staleMs: 45_000 };
+        }
+        if (beijingDate < todayBj && (games.length === 0 || games.every((g) => g.state === 'post'))) {
+          return { immutable: true, ttlMs: 86_400_000 };
+        }
+        if (beijingDate === todayBj && games.length > 0 && games.every((g) => g.state === 'post')) {
+          return { immutable: true, ttlMs: 86_400_000 };
+        }
+        if (games.length === 0) {
+          return { ttlMs: 1800_000, staleMs: 7200_000 };
+        }
+        const now = Date.now();
+        let minDelta = Infinity;
+        for (const g of games) {
+          if (g.state === 'pre') {
+            const ms = Date.parse(g.startTimeIso);
+            if (Number.isFinite(ms)) {
+              minDelta = Math.min(minDelta, Math.max(0, ms - now));
+            }
+          }
+        }
+        if (minDelta <= 30 * 60_000) {
+          return { ttlMs: 20_000, staleMs: 60_000 };
+        }
+        return { ttlMs: 300_000, staleMs: 1800_000 };
+      },
+    }
   );
 
   let games = baseGames;
@@ -450,6 +518,7 @@ export async function getScoreboardByBeijingDate(
     simulate,
     fetchedAt: new Date().toISOString(),
     fromCache: simulate ? false : fromCache,
+    immutable: simulate ? false : immutable,
   };
 }
 
@@ -546,106 +615,135 @@ export async function getGameDetail(
   eventId: string,
   simulate = false
 ): Promise<GameDetailResponse> {
-  const { data: raw } = await apiCache.getOrFetch(
-    `espn:summary:${eventId}`,
-    15_000,
-    () => fetchJson(`${ESPN_SUMMARY_URL}?event=${encodeURIComponent(eventId)}`),
-    120_000
+  const { data: baseDetail } = await apiCache.getOrFetch(
+    `nba:detail:v2:${eventId}`,
+    12_000,
+    async () => {
+      const raw = await fetchJson(`${ESPN_SUMMARY_URL}?event=${encodeURIComponent(eventId)}`);
+
+      const headerComp = raw?.header?.competitions?.[0];
+      const headerEv = headerComp
+        ? {
+            id: eventId,
+            date: headerComp.date || new Date().toISOString(),
+            status: headerComp.status,
+            competitions: [headerComp],
+          }
+        : null;
+
+      const game = headerEv ? normalizeEvent(headerEv) : null;
+      if (!game) {
+        throw new Error(`Game ${eventId} not found`);
+      }
+
+      // Extract team comparison stats
+      const bsTeams: any[] = Array.isArray(raw?.boxscore?.teams) ? raw.boxscore.teams : [];
+      const awayTeamBs =
+        bsTeams.find((t) => String(t?.team?.id) === game.away.id || t?.homeAway === 'away') ||
+        bsTeams[0];
+      const homeTeamBs =
+        bsTeams.find((t) => String(t?.team?.id) === game.home.id || t?.homeAway === 'home') ||
+        bsTeams[1];
+
+      const buildStatMap = (tObj: any) => {
+        const m = new Map<string, string>();
+        for (const s of tObj?.statistics || []) {
+          if (s?.name) m.set(s.name, String(s.displayValue ?? '0'));
+        }
+        return m;
+      };
+
+      const awayMap = buildStatMap(awayTeamBs);
+      const homeMap = buildStatMap(homeTeamBs);
+
+      const teamStats: TeamComparisonStat[] = [];
+      for (const def of TEAM_STAT_DEFS) {
+        const aRaw = awayMap.get(def.name);
+        const hRaw = homeMap.get(def.name);
+        if (aRaw === undefined && hRaw === undefined) continue;
+
+        if (def.pctName) {
+          const aPct = Number(awayMap.get(def.pctName) ?? 0);
+          const hPct = Number(homeMap.get(def.pctName) ?? 0);
+          teamStats.push({
+            key: def.name,
+            labelCn: def.labelCn,
+            awayDisplay: `${aRaw ?? '0-0'} (${aPct.toFixed(0)}%)`,
+            homeDisplay: `${hRaw ?? '0-0'} (${hPct.toFixed(0)}%)`,
+            awayValue: aPct,
+            homeValue: hPct,
+          });
+        } else {
+          const aVal = Number(aRaw ?? 0);
+          const hVal = Number(hRaw ?? 0);
+          teamStats.push({
+            key: def.name,
+            labelCn: def.labelCn,
+            awayDisplay: String(aRaw ?? '0'),
+            homeDisplay: String(hRaw ?? '0'),
+            awayValue: aVal,
+            homeValue: hVal,
+          });
+        }
+      }
+
+      // Extract player box scores
+      const bsPlayers: any[] = Array.isArray(raw?.boxscore?.players) ? raw.boxscore.players : [];
+      const awayPGroup =
+        bsPlayers.find((p) => String(p?.team?.id) === game.away.id) || bsPlayers[0];
+      const homePGroup =
+        bsPlayers.find((p) => String(p?.team?.id) === game.home.id) || bsPlayers[1];
+
+      const awayBox = parsePlayersGroup(awayPGroup);
+      const homeBox = parsePlayersGroup(homePGroup);
+
+      // Downsample win probability series to ~72 crisp points
+      const rawWp: any[] = Array.isArray(raw?.winprobability) ? raw.winprobability : [];
+      const winProbSeries: WinProbPoint[] = [];
+      if (rawWp.length > 0) {
+        const targetPoints = 72;
+        const step = Math.max(1, Math.floor(rawWp.length / targetPoints));
+        for (let i = 0; i < rawWp.length; i += step) {
+          const pct = Math.round(Number(rawWp[i]?.homeWinPercentage ?? 0.5) * 1000) / 10;
+          winProbSeries.push({ index: winProbSeries.length, homePct: pct });
+        }
+        const lastPct =
+          Math.round(Number(rawWp[rawWp.length - 1]?.homeWinPercentage ?? 0.5) * 1000) / 10;
+        if (winProbSeries[winProbSeries.length - 1]?.homePct !== lastPct) {
+          winProbSeries.push({ index: winProbSeries.length, homePct: lastPct });
+        }
+      }
+
+      return {
+        game,
+        teamStats,
+        boxscore: {
+          away: awayBox,
+          home: homeBox,
+        },
+        winProbSeries,
+        fetchedAt: new Date().toISOString(),
+      } satisfies GameDetailResponse;
+    },
+    {
+      staleMs: 120_000,
+      resolvePolicy: (detail) => {
+        const hasBox =
+          detail.boxscore.away.players.length > 0 || detail.boxscore.home.players.length > 0;
+        if (detail.game.state === 'post' && hasBox) {
+          return { immutable: true, ttlMs: 86_400_000 };
+        }
+        if (detail.game.state === 'in') {
+          return { ttlMs: 10_000, staleMs: 45_000 };
+        }
+        return { ttlMs: 180_000, staleMs: 900_000 };
+      },
+    }
   );
 
-  const headerComp = raw?.header?.competitions?.[0];
-  const headerEv = headerComp
-    ? {
-        id: eventId,
-        date: headerComp.date || new Date().toISOString(),
-        status: headerComp.status,
-        competitions: [headerComp],
-      }
-    : null;
-
-  let game = headerEv ? normalizeEvent(headerEv) : null;
-  if (!game) {
-    throw new Error(`Game ${eventId} not found`);
-  }
-
-  // Extract team comparison stats
-  const bsTeams: any[] = Array.isArray(raw?.boxscore?.teams) ? raw.boxscore.teams : [];
-  const awayTeamBs =
-    bsTeams.find((t) => String(t?.team?.id) === game!.away.id || t?.homeAway === 'away') || bsTeams[0];
-  const homeTeamBs =
-    bsTeams.find((t) => String(t?.team?.id) === game!.home.id || t?.homeAway === 'home') || bsTeams[1];
-
-  const buildStatMap = (tObj: any) => {
-    const m = new Map<string, string>();
-    for (const s of tObj?.statistics || []) {
-      if (s?.name) m.set(s.name, String(s.displayValue ?? '0'));
-    }
-    return m;
-  };
-
-  const awayMap = buildStatMap(awayTeamBs);
-  const homeMap = buildStatMap(homeTeamBs);
-
-  const teamStats: TeamComparisonStat[] = [];
-  for (const def of TEAM_STAT_DEFS) {
-    const aRaw = awayMap.get(def.name);
-    const hRaw = homeMap.get(def.name);
-    if (aRaw === undefined && hRaw === undefined) continue;
-
-    if (def.pctName) {
-      const aPct = Number(awayMap.get(def.pctName) ?? 0);
-      const hPct = Number(homeMap.get(def.pctName) ?? 0);
-      teamStats.push({
-        key: def.name,
-        labelCn: def.labelCn,
-        awayDisplay: `${aRaw ?? '0-0'} (${aPct.toFixed(0)}%)`,
-        homeDisplay: `${hRaw ?? '0-0'} (${hPct.toFixed(0)}%)`,
-        awayValue: aPct,
-        homeValue: hPct,
-      });
-    } else {
-      const aVal = Number(aRaw ?? 0);
-      const hVal = Number(hRaw ?? 0);
-      teamStats.push({
-        key: def.name,
-        labelCn: def.labelCn,
-        awayDisplay: String(aRaw ?? '0'),
-        homeDisplay: String(hRaw ?? '0'),
-        awayValue: aVal,
-        homeValue: hVal,
-      });
-    }
-  }
-
-  // Extract player box scores
-  const bsPlayers: any[] = Array.isArray(raw?.boxscore?.players) ? raw.boxscore.players : [];
-  const awayPGroup =
-    bsPlayers.find((p) => String(p?.team?.id) === game!.away.id) || bsPlayers[0];
-  const homePGroup =
-    bsPlayers.find((p) => String(p?.team?.id) === game!.home.id) || bsPlayers[1];
-
-  const awayBox = parsePlayersGroup(awayPGroup);
-  const homeBox = parsePlayersGroup(homePGroup);
-
-  // Downsample win probability series to ~72 crisp points
-  const rawWp: any[] = Array.isArray(raw?.winprobability) ? raw.winprobability : [];
-  const winProbSeries: WinProbPoint[] = [];
-  if (rawWp.length > 0) {
-    const targetPoints = 72;
-    const step = Math.max(1, Math.floor(rawWp.length / targetPoints));
-    for (let i = 0; i < rawWp.length; i += step) {
-      const pct = Math.round(Number(rawWp[i]?.homeWinPercentage ?? 0.5) * 1000) / 10;
-      winProbSeries.push({ index: winProbSeries.length, homePct: pct });
-    }
-    const lastPct = Math.round(Number(rawWp[rawWp.length - 1]?.homeWinPercentage ?? 0.5) * 1000) / 10;
-    if (winProbSeries[winProbSeries.length - 1]?.homePct !== lastPct) {
-      winProbSeries.push({ index: winProbSeries.length, homePct: lastPct });
-    }
-  }
-
-  // Apply live replay simulation overlay if active for this game
+  // Apply live replay simulation overlay if active for this game (without mutating cached snapshot)
   if (simulate && simStore.has(eventId)) {
-    game = stepSimForGame(game);
+    const simGame = stepSimForGame(baseDetail.game);
     const st = simStore.get(eventId)!;
 
     const applyBoosts = (side: 'away' | 'home', players: PlayerStatLine[]) =>
@@ -664,29 +762,37 @@ export async function getGameDetail(
         };
       });
 
-    awayBox.players = applyBoosts('away', awayBox.players);
-    homeBox.players = applyBoosts('home', homeBox.players);
-
+    const winProbSeries = [...baseDetail.winProbSeries];
     if (winProbSeries.length > 8) {
-      // Trim to ~82% of game progress and append current live winProbHome
       const cut = Math.floor(winProbSeries.length * 0.82);
       winProbSeries.splice(cut);
-      winProbSeries.push({ index: winProbSeries.length, homePct: game.winProbHome ?? 50 });
+      winProbSeries.push({ index: winProbSeries.length, homePct: simGame.winProbHome ?? 50 });
     } else {
-      winProbSeries.push({ index: 0, homePct: 50 }, { index: 1, homePct: game.winProbHome ?? 50 });
+      winProbSeries.push(
+        { index: 0, homePct: 50 },
+        { index: 1, homePct: simGame.winProbHome ?? 50 }
+      );
     }
+
+    return {
+      game: simGame,
+      teamStats: baseDetail.teamStats,
+      boxscore: {
+        away: {
+          players: applyBoosts('away', baseDetail.boxscore.away.players),
+          totals: baseDetail.boxscore.away.totals,
+        },
+        home: {
+          players: applyBoosts('home', baseDetail.boxscore.home.players),
+          totals: baseDetail.boxscore.home.totals,
+        },
+      },
+      winProbSeries,
+      fetchedAt: new Date().toISOString(),
+    };
   }
 
-  return {
-    game,
-    teamStats,
-    boxscore: {
-      away: awayBox,
-      home: homeBox,
-    },
-    winProbSeries,
-    fetchedAt: new Date().toISOString(),
-  };
+  return baseDetail;
 }
 
 // ============================================================
@@ -695,7 +801,7 @@ export async function getGameDetail(
 export async function getStandings(): Promise<StandingsResponse> {
   const { data } = await apiCache.getOrFetch(
     'espn:standings:nba',
-    180_000,
+    300_000,
     async () => {
       const raw = await fetchJson(ESPN_STANDINGS_URL);
       const children: any[] = Array.isArray(raw?.children) ? raw.children : [];
@@ -783,7 +889,7 @@ export async function getStandings(): Promise<StandingsResponse> {
         fetchedAt: new Date().toISOString(),
       };
     },
-    600_000
+    3600_000
   );
 
   return data;

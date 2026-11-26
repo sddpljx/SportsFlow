@@ -120,7 +120,7 @@ interface DDragonDict {
 async function getDDragonDict(): Promise<DDragonDict> {
   const { data } = await apiCache.getOrFetch(
     'lol:ddragon:zh_CN',
-    3600_000,
+    12 * 3600_000,
     async () => {
       const verRes = await fetch('https://ddragon.leagueoflegends.com/api/versions.json');
       const versions: string[] = verRes.ok ? await verRes.json() : ['16.23.1'];
@@ -147,7 +147,7 @@ async function getDDragonDict(): Promise<DDragonDict> {
 
       return { version, champions };
     },
-    7200_000
+    48 * 3600_000
   );
   return data;
 }
@@ -246,7 +246,28 @@ async function fetchLeagueEvents(leagueIdParam: string, cacheKey: string): Promi
       }
       return list;
     },
-    90_000
+    {
+      staleMs: 180_000,
+      resolvePolicy: (list) => {
+        if (list.some((m) => m.state === 'inProgress')) {
+          return { ttlMs: 15_000, staleMs: 60_000 };
+        }
+        const now = Date.now();
+        let minDelta = Infinity;
+        for (const m of list) {
+          if (m.state === 'unstarted') {
+            const ms = Date.parse(m.startTimeIso);
+            if (Number.isFinite(ms) && ms >= now - 15 * 60_000) {
+              minDelta = Math.min(minDelta, Math.max(0, ms - now));
+            }
+          }
+        }
+        if (minDelta <= 30 * 60_000) {
+          return { ttlMs: 25_000, staleMs: 90_000 };
+        }
+        return { ttlMs: 300_000, staleMs: 1800_000 };
+      },
+    }
   );
   return data;
 }
@@ -725,7 +746,18 @@ async function fetchSingleGameScoreboard(
 
       return summary;
     },
-    1800_000
+    {
+      staleMs: 1800_000,
+      resolvePolicy: (summary) => {
+        if (!summary) {
+          return { ttlMs: 15_000, staleMs: 30_000, persist: false };
+        }
+        if (gameNav.state === 'completed') {
+          return { immutable: true, ttlMs: 86_400_000 };
+        }
+        return { ttlMs: 8_000, staleMs: 30_000 };
+      },
+    }
   );
 
   return data;
@@ -742,7 +774,22 @@ export async function getLolMatchDetail(
     `lol:eventDetail:${matchId}`,
     30_000,
     () => fetchLolGw('getEventDetails', { id: matchId }),
-    300_000
+    {
+      staleMs: 300_000,
+      resolvePolicy: (rawEv) => {
+        const games: any[] = rawEv?.data?.event?.match?.games || [];
+        if (
+          games.length > 0 &&
+          games.every((g) => g?.state === 'completed' || g?.state === 'unneeded')
+        ) {
+          return { immutable: true, ttlMs: 86_400_000 };
+        }
+        if (games.some((g) => g?.state === 'inProgress')) {
+          return { ttlMs: 12_000, staleMs: 60_000 };
+        }
+        return { ttlMs: 180_000, staleMs: 900_000 };
+      },
+    }
   );
 
   const ev = evData?.data?.event;
@@ -974,7 +1021,7 @@ export async function getLolStandings(): Promise<LolStandingsResponse> {
         fetchedAt: new Date().toISOString(),
       };
     },
-    900_000
+    3600_000
   );
 
   return data;

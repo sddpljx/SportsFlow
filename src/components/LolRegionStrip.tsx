@@ -3,7 +3,6 @@ import type { LolRegionFilter } from '../types/lol';
 
 interface LolRegionStripProps {
   region: LolRegionFilter;
-  ddVersion?: string;
   onSelectRegion: (r: LolRegionFilter) => void;
 }
 
@@ -16,7 +15,6 @@ const REGIONS: { id: LolRegionFilter; label: string; sub: string }[] = [
 
 export function LolRegionStrip({
   region,
-  ddVersion,
   onSelectRegion,
 }: LolRegionStripProps) {
   return (
@@ -52,12 +50,6 @@ export function LolRegionStrip({
           );
         })}
       </div>
-
-      {ddVersion && (
-        <span className="hidden shrink-0 rounded-full bg-zinc-200/60 px-2.5 py-1 text-[11px] font-medium text-zinc-500 tabular-nums md:inline-flex dark:bg-zinc-800/80 dark:text-zinc-400">
-          DDragon v{ddVersion}
-        </span>
-      )}
     </div>
   );
 }
