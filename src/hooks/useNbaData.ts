@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   GameDetailResponse,
+  PlayerGameLogResponse,
   ScoreboardResponse,
   StandingsResponse,
 } from '../types/nba';
 
 const boardMemoryCache = new Map<string, ScoreboardResponse>();
 const detailMemoryCache = new Map<string, GameDetailResponse>();
+const playerLogMemoryCache = new Map<string, PlayerGameLogResponse>();
 let standingsMemoryCache: StandingsResponse | null = null;
 
 export function getBeijingToday(): string {
@@ -255,6 +257,9 @@ export function useStandings(active: boolean) {
         setData(json);
         setError(null);
       })
+      .catch((err: any) => {
+        if (!cancelled) setError(err?.message || '加载排名失败');
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
@@ -263,6 +268,63 @@ export function useStandings(active: boolean) {
       cancelled = true;
     };
   }, [active]);
+
+  return { data, loading, error };
+}
+
+export function usePlayerGameLog(playerId: string | null) {
+  const [data, setData] = useState<PlayerGameLogResponse | null>(() =>
+    playerId ? playerLogMemoryCache.get(playerId) ?? null : null
+  );
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!playerId) {
+      setData(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
+    const cached = playerLogMemoryCache.get(playerId);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    setData(null);
+    setError(null);
+    setLoading(true);
+
+    let cancelled = false;
+    fetch(`/api/nba/player/${encodeURIComponent(playerId)}/gamelog`)
+      .then(async (res) => {
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          throw new Error(body?.error || `HTTP ${res.status}`);
+        }
+        return res.json();
+      })
+      .then((json: PlayerGameLogResponse) => {
+        if (cancelled) return;
+        playerLogMemoryCache.set(playerId, json);
+        setData(json);
+        setError(null);
+      })
+      .catch((err: any) => {
+        if (!cancelled) setError(err?.message || '暂无该球员近期逐场统计');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [playerId]);
 
   return { data, loading, error };
 }

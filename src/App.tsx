@@ -10,7 +10,12 @@ import {
   User,
   Zap,
 } from 'lucide-react';
-import type { GameDetailResponse, GameState, NormalizedGame } from './types/nba';
+import type {
+  GameDetailResponse,
+  GameState,
+  NormalizedGame,
+  PlayerCardSeed,
+} from './types/nba';
 import type {
   LolMatchCardData,
   LolMatchDetailResponse,
@@ -33,6 +38,7 @@ import { AuthModal } from './components/AuthModal';
 import { DateStrip } from './components/DateStrip';
 import { GameCard } from './components/GameCard';
 import { GameDetailSheet } from './components/GameDetailSheet';
+import { PlayerTrendSheet } from './components/PlayerTrendSheet';
 import { StandingsView } from './components/StandingsView';
 import { LolRegionStrip } from './components/LolRegionStrip';
 import { LolMatchCard } from './components/LolMatchCard';
@@ -56,6 +62,8 @@ export function App() {
   // NBA State
   const [selectedDate, setSelectedDate] = useState<string>(todayBeijing);
   const [selectedNbaGame, setSelectedNbaGame] = useState<NormalizedGame | null>(null);
+  const [inspectedNbaPlayer, setInspectedNbaPlayer] =
+    useState<PlayerCardSeed | null>(null);
 
   // LOL State
   const [lolRegion, setLolRegion] = useState<LolRegionFilter>('all');
@@ -567,6 +575,7 @@ export function App() {
                       onSelect={(chosen) => setSelectedNbaGame(chosen)}
                       isFavoriteTeam={isFavoriteNba}
                       onToggleFavorite={toggleFavorite}
+                      onInspectPlayer={setInspectedNbaPlayer}
                     />
                   ))}
                 </motion.div>
@@ -697,6 +706,13 @@ export function App() {
         loading={nbaDetailLoading}
         error={nbaDetailError}
         onClose={() => setSelectedNbaGame(null)}
+        onInspectPlayer={setInspectedNbaPlayer}
+      />
+
+      {/* NBA Player Recent 10-Game Trend Sheet */}
+      <PlayerTrendSheet
+        seed={inspectedNbaPlayer}
+        onClose={() => setInspectedNbaPlayer(null)}
       />
 
       {/* LOL 5v5 Lane & Gold Detail Sheet */}

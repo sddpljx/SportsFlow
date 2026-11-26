@@ -4,6 +4,7 @@ import { serveStatic } from 'hono/bun';
 import { streamSSE } from 'hono/streaming';
 import {
   getGameDetail,
+  getPlayerGameLog,
   getScoreboardByBeijingDate,
   getStandings,
   getTodayBeijingDate,
@@ -73,6 +74,16 @@ app.get('/api/nba/standings', async (c) => {
     return c.json(standings);
   } catch (err: any) {
     return c.json({ error: err?.message || 'Failed to load standings' }, 502);
+  }
+});
+
+app.get('/api/nba/player/:id/gamelog', async (c) => {
+  const id = c.req.param('id');
+  try {
+    const log = await getPlayerGameLog(id);
+    return c.json(log);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load player game log' }, 502);
   }
 });
 

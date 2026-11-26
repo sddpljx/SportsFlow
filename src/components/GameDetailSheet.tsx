@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, Activity, Users } from 'lucide-react';
+import { X, Activity, Users, Crosshair, Hexagon, Swords } from 'lucide-react';
 import type {
   GameDetailResponse,
   NormalizedGame,
+  PlayerCardSeed,
   PlayerStatLine,
+  TeamSide,
   WinProbPoint,
 } from '../types/nba';
 import { RollingNumber } from './RollingNumber';
+import { NbaShotChart } from './NbaShotChart';
+import { NbaPlayerRadar, resolveDistinctColors } from './NbaPlayerRadar';
+import { NbaLeadFlowChart } from './NbaLeadFlowChart';
 
 interface GameDetailSheetProps {
   seedGame: NormalizedGame | null;
@@ -15,7 +20,10 @@ interface GameDetailSheetProps {
   loading: boolean;
   error: string | null;
   onClose: () => void;
+  onInspectPlayer?: (seed: PlayerCardSeed) => void;
 }
+
+type DetailTab = 'boxscore' | 'shots' | 'radar' | 'team';
 
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState<boolean>(() =>
@@ -46,16 +54,21 @@ function WinProbChart({
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  if (points.length < 2) return null;
+  if (points.length < 2) {
+    return (
+      <div className="rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-6 text-center text-xs text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/60">
+        暂无实时胜率曲线数据
+      </div>
+    );
+  }
 
+  const [distinctAway, distinctHome] = resolveDistinctColors(awayColor, homeColor);
   const width = 600;
   const height = 140;
   const padY = 12;
 
   const coords = points.map((pt, idx) => {
     const x = (idx / (points.length - 1)) * width;
-    // Top = Away 100% (homePct=0), Bottom = Home 100% (homePct=100) -> or Top = Home 100%!
-    // Let's put Home 100% at Top (y=padY), 50% at Midline, Away 100% at Bottom!
     const y = padY + ((100 - pt.homePct) / 100) * (height - padY * 2);
     return { x, y, homePct: pt.homePct };
   });
@@ -97,7 +110,6 @@ function WinProbChart({
           }}
           onMouseLeave={() => setHoverIdx(null)}
         >
-          {/* 50% Midline */}
           <line
             x1={0}
             y1={height / 2}
@@ -111,7 +123,7 @@ function WinProbChart({
           <motion.path
             d={pathD}
             fill="none"
-            stroke={homeAdv ? homeColor : awayColor}
+            stroke={homeAdv ? distinctHome : distinctAway}
             strokeWidth={2.5}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -136,7 +148,7 @@ function WinProbChart({
             cx={activePoint.x}
             cy={activePoint.y}
             r={4.5}
-            fill={homeAdv ? homeColor : awayColor}
+            fill={homeAdv ? distinctHome : distinctAway}
             className="stroke-white stroke-2 dark:stroke-zinc-900"
           />
         </svg>
@@ -150,7 +162,21 @@ function WinProbChart({
   );
 }
 
-function PlayerTable({ players, totals }: { players: PlayerStatLine[]; totals: Record<string, string> }) {
+function PlayerTable({
+  players,
+  totals,
+  team,
+  side,
+  onInspectPlayer,
+  onComparePlayer,
+}: {
+  players: PlayerStatLine[];
+  totals: Record<string, string>;
+  team: TeamSide;
+  side: 'away' | 'home';
+  onInspectPlayer?: (seed: PlayerCardSeed) => void;
+  onComparePlayer?: (id: string, side: 'away' | 'home') => void;
+}) {
   const activePlayers = players.filter((p) => !p.didNotPlay);
   const starters = activePlayers.filter((p) => p.starter);
   const bench = activePlayers.filter((p) => !p.starter);
@@ -176,18 +202,53 @@ function PlayerTable({ players, totals }: { players: PlayerStatLine[]; totals: R
         </tr>
         {list.map((p) => {
           const pmNum = Number(p.plusMinus);
+          const canInspect = Boolean(onInspectPlayer && /^\d+$/.test(p.id));
           return (
             <tr
               key={p.id}
-              className="border-b border-zinc-100 text-xs transition-colors hover:bg-zinc-50 dark:border-zinc-800/70 dark:hover:bg-zinc-800/35"
+              onClick={() => {
+                if (canInspect) {
+                  onInspectPlayer?.({
+                    id: p.id,
+                    name: p.name,
+                    nameCn: p.nameCn,
+                    headshot: p.headshot,
+                    jersey: p.jersey,
+                    position: p.position,
+                    teamAbbr: team.abbr,
+                    teamNameCn: team.nameCn,
+                    teamColor: team.color,
+                  });
+                }
+              }}
+              className={`group border-b border-zinc-100 text-xs transition-colors hover:bg-zinc-50 dark:border-zinc-800/70 dark:hover:bg-zinc-800/35 ${
+                canInspect ? 'cursor-pointer' : ''
+              }`}
             >
-              <td className="sticky left-0 z-10 max-w-[138px] truncate bg-white px-3 py-2 font-medium text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100">
-                <span>{p.nameCn}</span>
-                {p.position && (
-                  <span className="ml-1 text-[10px] font-normal text-zinc-400">
-                    {p.position}
-                  </span>
-                )}
+              <td className="sticky left-0 z-10 max-w-[156px] bg-white px-3 py-2 font-medium text-zinc-900 group-hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-100 dark:group-hover:bg-zinc-800/60">
+                <div className="flex items-center justify-between gap-1">
+                  <div className="truncate">
+                    <span className="group-hover:underline">{p.nameCn}</span>
+                    {p.position && (
+                      <span className="ml-1 text-[10px] font-normal text-zinc-400">
+                        {p.position}
+                      </span>
+                    )}
+                  </div>
+                  {onComparePlayer && (
+                    <button
+                      type="button"
+                      title="送入球星雷达 PK"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onComparePlayer(p.id, side);
+                      }}
+                      className="shrink-0 rounded-md p-0.5 text-zinc-300 opacity-0 transition hover:bg-zinc-200/70 hover:text-zinc-700 group-hover:opacity-100 dark:text-zinc-600 dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
+                    >
+                      <Swords className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
               </td>
               <td className="px-2 py-2 text-right text-zinc-500 tabular-nums dark:text-zinc-400">
                 {p.min}
@@ -246,7 +307,11 @@ function PlayerTable({ players, totals }: { players: PlayerStatLine[]; totals: R
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between px-1 text-[11px] text-zinc-400 dark:text-zinc-500">
+        <span>点击任意球员查看近 10 场状态走势与得分构成</span>
+      </div>
+
       <div className="overflow-x-auto rounded-2xl border border-zinc-200/80 bg-white dark:border-zinc-800 dark:bg-zinc-900">
         <table className="w-full border-collapse">
           <tbody>
@@ -289,22 +354,28 @@ export function GameDetailSheet({
   loading,
   error,
   onClose,
+  onInspectPlayer,
 }: GameDetailSheetProps) {
   const isMobile = useIsMobile();
-  const [tab, setTab] = useState<'boxscore' | 'team'>('boxscore');
+  const [tab, setTab] = useState<DetailTab>('boxscore');
   const [teamSide, setTeamSide] = useState<'away' | 'home'>('away');
+  const [flowMode, setFlowMode] = useState<'lead' | 'winprob'>('lead');
+  const [radarFocus, setRadarFocus] = useState<{
+    id: string;
+    side: 'away' | 'home';
+  } | null>(null);
 
   const game = detail?.game ?? seedGame;
 
-  // Reset sub-tabs when opening a new game
   useEffect(() => {
     if (seedGame?.id) {
       setTab('boxscore');
       setTeamSide('away');
+      setFlowMode('lead');
+      setRadarFocus(null);
     }
   }, [seedGame?.id]);
 
-  // Escape key + body scroll lock
   useEffect(() => {
     if (!seedGame) return;
     const prevOverflow = document.body.style.overflow;
@@ -324,11 +395,25 @@ export function GameDetailSheet({
     return Math.max(4, game.away.linescores.length, game.home.linescores.length);
   }, [game]);
 
+  // Compute Starters vs Bench points breakdown for Team Comparison view
+  const unitBreakdown = useMemo(() => {
+    if (!detail) return null;
+    const calc = (list: PlayerStatLine[]) => {
+      const active = list.filter((p) => !p.didNotPlay);
+      const starterPts = active.filter((p) => p.starter).reduce((s, p) => s + p.pts, 0);
+      const benchPts = active.filter((p) => !p.starter).reduce((s, p) => s + p.pts, 0);
+      return { starterPts, benchPts };
+    };
+    return {
+      away: calc(detail.boxscore.away.players),
+      home: calc(detail.boxscore.home.players),
+    };
+  }, [detail]);
+
   return (
     <AnimatePresence>
       {game && (
         <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-6">
-          {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -338,7 +423,6 @@ export function GameDetailSheet({
             className="fixed inset-0 bg-black/45 backdrop-blur-xs"
           />
 
-          {/* Responsive Sheet (Mobile drag-to-dismiss Bottom Sheet / Desktop Spring Panel) */}
           <motion.div
             initial={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.94, y: 16 }}
             animate={isMobile ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
@@ -352,9 +436,8 @@ export function GameDetailSheet({
                 onClose();
               }
             }}
-            className="relative z-10 flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-zinc-200/80 bg-white shadow-2xl md:max-h-[86vh] md:max-w-3xl md:rounded-3xl dark:border-zinc-800 dark:bg-zinc-900"
+            className="relative z-10 flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-zinc-200/80 bg-white shadow-2xl md:max-h-[88vh] md:max-w-3xl md:rounded-3xl dark:border-zinc-800 dark:bg-zinc-900"
           >
-            {/* Mobile Drag Handle */}
             {isMobile && (
               <div className="flex justify-center pt-2.5 pb-1">
                 <div className="h-1.5 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700" />
@@ -362,7 +445,7 @@ export function GameDetailSheet({
             )}
 
             {/* Match Scoreboard Hero */}
-            <div className="relative border-b border-zinc-100 px-5 pt-3 pb-4 md:px-6 md:pt-5 dark:border-zinc-800">
+            <div className="relative border-b border-zinc-100 px-4 pt-3 pb-3.5 md:px-6 md:pt-5 dark:border-zinc-800">
               <button
                 type="button"
                 onClick={onClose}
@@ -385,7 +468,7 @@ export function GameDetailSheet({
                 {game.venue && (
                   <>
                     <span>·</span>
-                    <span className="truncate max-w-[200px]">{game.venue}</span>
+                    <span className="max-w-[200px] truncate">{game.venue}</span>
                   </>
                 )}
               </div>
@@ -396,7 +479,7 @@ export function GameDetailSheet({
                   <img
                     src={game.away.logo}
                     alt={game.away.nameCn}
-                    className="h-12 w-12 object-contain md:h-14 md:w-14"
+                    className="h-11 w-11 object-contain md:h-14 md:w-14"
                   />
                   <span className="mt-1.5 text-sm font-semibold text-zinc-900 dark:text-white">
                     {game.away.fullNameCn}
@@ -413,16 +496,17 @@ export function GameDetailSheet({
                       value={game.away.score}
                       className="text-3xl font-extrabold tracking-tight md:text-4xl"
                     />
-                    <span className="text-lg font-light text-zinc-300 dark:text-zinc-600">:</span>
+                    <span className="text-lg font-light text-zinc-300 dark:text-zinc-600">
+                      :
+                    </span>
                     <RollingNumber
                       value={game.home.score}
                       className="text-3xl font-extrabold tracking-tight md:text-4xl"
                     />
                   </div>
 
-                  {/* Quarter table */}
                   {(game.away.linescores.length > 0 || game.home.linescores.length > 0) && (
-                    <div className="mt-2.5 grid grid-flow-col auto-cols-fr gap-x-2.5 rounded-xl bg-zinc-100/80 px-3 py-1 text-[11px] tabular-nums dark:bg-zinc-800/80">
+                    <div className="mt-2 grid auto-cols-fr grid-flow-col gap-x-2.5 rounded-xl bg-zinc-100/80 px-3 py-1 text-[11px] tabular-nums dark:bg-zinc-800/80">
                       {Array.from({ length: maxPeriods }).map((_, idx) => (
                         <div key={idx} className="flex flex-col items-center">
                           <span className="text-[10px] text-zinc-400">
@@ -445,7 +529,7 @@ export function GameDetailSheet({
                   <img
                     src={game.home.logo}
                     alt={game.home.nameCn}
-                    className="h-12 w-12 object-contain md:h-14 md:w-14"
+                    className="h-11 w-11 object-contain md:h-14 md:w-14"
                   />
                   <span className="mt-1.5 text-sm font-semibold text-zinc-900 dark:text-white">
                     {game.home.fullNameCn}
@@ -456,12 +540,14 @@ export function GameDetailSheet({
                 </div>
               </div>
 
-              {/* View Switcher Tabs */}
-              <div className="mt-4 flex items-center justify-between gap-3">
-                <div className="inline-flex rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
+              {/* 4-View Navigation Bar */}
+              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="no-scrollbar flex max-w-full items-center overflow-x-auto rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
                   {[
                     { id: 'boxscore' as const, label: '球员统计', icon: Users },
-                    { id: 'team' as const, label: '球队对比 & 走势', icon: Activity },
+                    { id: 'shots' as const, label: '投篮图', icon: Crosshair },
+                    { id: 'radar' as const, label: '球星 PK', icon: Hexagon },
+                    { id: 'team' as const, label: '走势 & 团队', icon: Activity },
                   ].map((item) => {
                     const Icon = item.icon;
                     const active = tab === item.id;
@@ -470,7 +556,7 @@ export function GameDetailSheet({
                         key={item.id}
                         type="button"
                         onClick={() => setTab(item.id)}
-                        className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        className={`relative flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
                           active
                             ? 'text-zinc-900 dark:text-white'
                             : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -548,17 +634,133 @@ export function GameDetailSheet({
                         ? detail.boxscore.away.totals
                         : detail.boxscore.home.totals
                     }
+                    team={teamSide === 'away' ? game.away : game.home}
+                    side={teamSide}
+                    onInspectPlayer={onInspectPlayer}
+                    onComparePlayer={(id, s) => {
+                      setRadarFocus({ id, side: s });
+                      setTab('radar');
+                    }}
+                  />
+                ) : tab === 'shots' ? (
+                  <NbaShotChart
+                    shots={detail.shots}
+                    away={game.away}
+                    home={game.home}
+                    awayPlayers={detail.boxscore.away.players}
+                    homePlayers={detail.boxscore.home.players}
+                  />
+                ) : tab === 'radar' ? (
+                  <NbaPlayerRadar
+                    away={game.away}
+                    home={game.home}
+                    awayPlayers={detail.boxscore.away.players}
+                    homePlayers={detail.boxscore.home.players}
+                    focusPlayer={radarFocus}
+                    onInspectPlayer={onInspectPlayer}
                   />
                 ) : (
                   <div className="space-y-5">
-                    <WinProbChart
-                      points={detail.winProbSeries}
-                      awayName={game.away.nameCn}
-                      homeName={game.home.nameCn}
-                      awayColor={game.away.color}
-                      homeColor={game.home.color}
-                    />
+                    {/* Flow Switcher: Lead Flow vs Win Probability */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-end">
+                        <div className="inline-flex rounded-xl bg-zinc-100 p-0.5 dark:bg-zinc-800">
+                          {[
+                            { id: 'lead' as const, label: '分差流向 & 攻击波' },
+                            { id: 'winprob' as const, label: '实时胜率曲线' },
+                          ].map((m) => {
+                            const active = flowMode === m.id;
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => setFlowMode(m.id)}
+                                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                                  active
+                                    ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-700 dark:text-white'
+                                    : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
 
+                      {flowMode === 'lead' ? (
+                        <NbaLeadFlowChart
+                          points={detail.leadFlow}
+                          summary={detail.flowSummary}
+                          away={game.away}
+                          home={game.home}
+                        />
+                      ) : (
+                        <WinProbChart
+                          points={detail.winProbSeries}
+                          awayName={game.away.nameCn}
+                          homeName={game.home.nameCn}
+                          awayColor={game.away.color}
+                          homeColor={game.home.color}
+                        />
+                      )}
+                    </div>
+
+                    {/* Starters vs Bench Firepower Split */}
+                    {unitBreakdown &&
+                      (unitBreakdown.away.starterPts + unitBreakdown.home.starterPts > 0) && (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          {(
+                            [
+                              {
+                                team: game.away,
+                                split: unitBreakdown.away,
+                              },
+                              {
+                                team: game.home,
+                                split: unitBreakdown.home,
+                              },
+                            ] as const
+                          ).map(({ team, split }) => {
+                            const total = Math.max(1, split.starterPts + split.benchPts);
+                            const stPct = Math.round((split.starterPts / total) * 100);
+                            return (
+                              <div
+                                key={team.id}
+                                className="rounded-2xl border border-zinc-200/80 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-900"
+                              >
+                                <div className="flex items-center justify-between text-xs font-semibold">
+                                  <span className="text-zinc-800 dark:text-zinc-100">
+                                    {team.nameCn} 火力构成
+                                  </span>
+                                  <span className="text-[11px] text-zinc-400 tabular-nums">
+                                    首发 {stPct}%
+                                  </span>
+                                </div>
+                                <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                                  <div
+                                    style={{
+                                      width: `${stPct}%`,
+                                      backgroundColor: team.color,
+                                    }}
+                                    className="h-full opacity-90"
+                                  />
+                                  <div
+                                    style={{ width: `${100 - stPct}%` }}
+                                    className="h-full bg-amber-400/85"
+                                  />
+                                </div>
+                                <div className="mt-2 flex justify-between text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
+                                  <span>首发 {split.starterPts}分</span>
+                                  <span>替补 {split.benchPts}分</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                    {/* Team Head-to-Head Bars */}
                     <div className="space-y-3 rounded-2xl border border-zinc-200/80 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
                       <div className="flex justify-between text-xs font-semibold text-zinc-500">
                         <span>{game.away.fullNameCn}</span>
@@ -570,7 +772,6 @@ export function GameDetailSheet({
                         const sum = st.awayValue + st.homeValue || 1;
                         const awayRatio = Math.round((st.awayValue / sum) * 100);
                         const homeRatio = 100 - awayRatio;
-                        // For turnovers, fewer is better
                         const lowerBetter = st.key === 'totalTurnovers';
                         const awayBetter = lowerBetter
                           ? st.awayValue < st.homeValue
@@ -578,6 +779,11 @@ export function GameDetailSheet({
                         const homeBetter = lowerBetter
                           ? st.homeValue < st.awayValue
                           : st.homeValue > st.awayValue;
+
+                        const [cAway, cHome] = resolveDistinctColors(
+                          game.away.color,
+                          game.home.color
+                        );
 
                         return (
                           <div key={st.key} className="space-y-1">
@@ -609,7 +815,7 @@ export function GameDetailSheet({
                                 initial={{ width: '50%' }}
                                 animate={{ width: `${awayRatio}%` }}
                                 transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-                                style={{ backgroundColor: game.away.color }}
+                                style={{ backgroundColor: cAway }}
                                 className={`h-full rounded-l-full ${
                                   awayBetter ? 'opacity-90' : 'opacity-35'
                                 }`}
@@ -618,7 +824,7 @@ export function GameDetailSheet({
                                 initial={{ width: '50%' }}
                                 animate={{ width: `${homeRatio}%` }}
                                 transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-                                style={{ backgroundColor: game.home.color }}
+                                style={{ backgroundColor: cHome }}
                                 className={`h-full rounded-r-full ${
                                   homeBetter ? 'opacity-90' : 'opacity-35'
                                 }`}

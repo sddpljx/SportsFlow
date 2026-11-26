@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronRight, Star, Zap } from 'lucide-react';
-import type { NormalizedGame, TeamSide } from '../types/nba';
+import type { NormalizedGame, PlayerCardSeed, TeamSide } from '../types/nba';
 import type { FavoriteTeam } from '../types/user';
 import { RollingNumber } from './RollingNumber';
 
@@ -9,6 +9,7 @@ interface GameCardProps {
   onSelect: (game: NormalizedGame) => void;
   isFavoriteTeam?: (teamKey: string) => boolean;
   onToggleFavorite?: (team: FavoriteTeam) => void;
+  onInspectPlayer?: (seed: PlayerCardSeed) => void;
 }
 
 function TeamRow({
@@ -115,6 +116,7 @@ export function GameCard({
   onSelect,
   isFavoriteTeam,
   onToggleFavorite,
+  onInspectPlayer,
 }: GameCardProps) {
   const isLive = game.state === 'in';
   const isPost = game.state === 'post';
@@ -297,13 +299,42 @@ export function GameCard({
                 </span>
               ))}
             </div>
-            {(awayStar || homeStar) && (
-              <span className="shrink-0 rounded-md bg-zinc-100/80 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                {Number(awayStar?.value || 0) >= Number(homeStar?.value || 0)
-                  ? `${awayStar?.nameCn} ${awayStar?.value}分`
-                  : `${homeStar?.nameCn} ${homeStar?.value}分`}
-              </span>
-            )}
+            {(awayStar || homeStar) &&
+              (() => {
+                const pickAway =
+                  Number(awayStar?.value || 0) >= Number(homeStar?.value || 0);
+                const star = pickAway ? awayStar : homeStar;
+                const starTeam = pickAway ? game.away : game.home;
+                if (!star) return null;
+                const clickable = Boolean(onInspectPlayer && star.id);
+                return (
+                  <button
+                    type="button"
+                    disabled={!clickable}
+                    onClick={(e) => {
+                      if (!clickable || !star.id) return;
+                      e.stopPropagation();
+                      onInspectPlayer?.({
+                        id: star.id,
+                        name: star.name,
+                        nameCn: star.nameCn,
+                        headshot: star.headshot,
+                        teamAbbr: starTeam.abbr,
+                        teamNameCn: starTeam.nameCn,
+                        teamColor: starTeam.color,
+                      });
+                    }}
+                    title={clickable ? `查看 ${star.nameCn} 近10场状态走势` : undefined}
+                    className={`shrink-0 rounded-md bg-zinc-100/80 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 ${
+                      clickable
+                        ? 'cursor-pointer transition hover:bg-zinc-200/80 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white'
+                        : ''
+                    }`}
+                  >
+                    {star.nameCn} {star.value}分
+                  </button>
+                );
+              })()}
           </div>
         ) : (
           <div className="flex items-center justify-between text-[11px] text-zinc-400 dark:text-zinc-500">

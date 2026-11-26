@@ -1,9 +1,15 @@
 import type {
   GameDetailResponse,
+  GameFlowSummary,
   GameState,
+  LeadFlowPoint,
+  NbaShotPoint,
   NormalizedGame,
+  PlayerGameLogItem,
+  PlayerGameLogResponse,
   PlayerStatLine,
   ScoreboardResponse,
+  ShotZone,
   StandingEntry,
   StandingsResponse,
   TeamComparisonStat,
@@ -20,6 +26,8 @@ const ESPN_SUMMARY_URL =
   'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary';
 const ESPN_STANDINGS_URL =
   'https://site.api.espn.com/apis/v2/sports/basketball/nba/standings';
+const ESPN_ATHLETE_GAMELOG_URL =
+  'https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes';
 
 const SHANGHAI_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Shanghai',
@@ -129,9 +137,10 @@ function normalizeTeamSide(comp: any): TeamSide {
       if (!top || !catLabels[cat]) continue;
       const ath = top.athlete || {};
       topPerformers.push({
+        id: ath.id ? String(ath.id) : undefined,
         name: ath.displayName || '',
         nameCn: resolvePlayerCn(ath.displayName, ath.shortName),
-        headshot: ath.headshot,
+        headshot: ath.headshot?.href || (typeof ath.headshot === 'string' ? ath.headshot : undefined),
         category: cat,
         labelCn: catLabels[cat],
         value: String(top.displayValue ?? ''),
@@ -611,12 +620,343 @@ function parsePlayersGroup(teamGroup: any): {
   return { players, totals };
 }
 
+function clockToRemSec(clockStr: string, period: number): number {
+  const maxSec = period <= 4 ? 720 : 300;
+  if (!clockStr) return 0;
+  const clean = clockStr.trim();
+  if (clean.includes(':')) {
+    const [m, s] = clean.split(':');
+    return Math.min(maxSec, Math.max(0, (Number(m) || 0) * 60 + (Number(s) || 0)));
+  }
+  const secOnly = Number(clean);
+  return Number.isFinite(secOnly) ? Math.min(maxSec, Math.max(0, secOnly)) : 0;
+}
+
+function periodClockToElapsedSec(period: number, clockStr: string): number {
+  const p = Math.max(1, period || 1);
+  const rem = clockToRemSec(clockStr, p);
+  if (p <= 4) {
+    return Math.round((p - 1) * 720 + (720 - rem));
+  }
+  return Math.round(2880 + (p - 5) * 300 + (300 - rem));
+}
+
+function formatShotActionCn(
+  playerNameCn: string,
+  pts: 2 | 3,
+  made: boolean,
+  rawText: string,
+  typeText: string
+): string {
+  const combined = `${typeText} ${rawText}`;
+  const distMatch = combined.match(/(\d+)\s*-\s*foot/i);
+  const distPrefix = distMatch ? `${distMatch[1]}尺` : '';
+
+  let move = pts === 3 ? '三分跳投' : '跳投';
+  if (/dunk/i.test(combined)) move = /alley\s*-?\s*oop/i.test(combined) ? '空接暴扣' : '扣篮';
+  else if (/layup/i.test(combined))
+    move = /driving/i.test(combined) ? '突破上篮' : /finger roll/i.test(combined) ? '挑篮' : '上篮';
+  else if (/hook/i.test(combined)) move = '勾手';
+  else if (/floating|floater/i.test(combined)) move = '抛投';
+  else if (/tip/i.test(combined)) move = '补篮';
+  else if (/step\s*back/i.test(combined)) move = pts === 3 ? '撤步三分' : '撤步跳投';
+  else if (/pullup|pull-up/i.test(combined)) move = pts === 3 ? '急停三分' : '急停中投';
+  else if (/fadeaway/i.test(combined)) move = '后仰跳投';
+  else if (pts === 3) move = '三分出手';
+
+  const resultCn = made ? '命中' : '不中';
+  const namePrefix = playerNameCn ? `${playerNameCn} · ` : '';
+  return `${namePrefix}${distPrefix}${move}${resultCn}`;
+}
+
+function parsePlaysForVisuals(
+  rawPlays: any[],
+  game: NormalizedGame,
+  awayPlayers: PlayerStatLine[],
+  homePlayers: PlayerStatLine[]
+): {
+  shots: NbaShotPoint[];
+  leadFlow: LeadFlowPoint[];
+  flowSummary: GameFlowSummary;
+} {
+  const playerMap = new Map<string, { nameCn: string; side: 'away' | 'home' }>();
+  for (const p of awayPlayers) {
+    playerMap.set(p.id, { nameCn: p.nameCn, side: 'away' });
+  }
+  for (const p of homePlayers) {
+    playerMap.set(p.id, { nameCn: p.nameCn, side: 'home' });
+  }
+
+  const shots: NbaShotPoint[] = [];
+  const rawScoringTimeline: LeadFlowPoint[] = [
+    { sec: 0, period: 1, clock: '12:00', awayScore: 0, homeScore: 0, margin: 0 },
+  ];
+
+  let prevAway = 0;
+  let prevHome = 0;
+
+  for (let i = 0; i < rawPlays.length; i++) {
+    const p = rawPlays[i];
+    if (!p) continue;
+
+    const period = Number(p?.period?.number || 1);
+    const clock = String(p?.clock?.displayValue || '0:00');
+    const sec = periodClockToElapsedSec(period, clock);
+
+    const aScore = Number(p?.awayScore);
+    const hScore = Number(p?.homeScore);
+    if (
+      Number.isFinite(aScore) &&
+      Number.isFinite(hScore) &&
+      (aScore !== prevAway || hScore !== prevHome) &&
+      aScore >= prevAway &&
+      hScore >= prevHome
+    ) {
+      prevAway = aScore;
+      prevHome = hScore;
+      rawScoringTimeline.push({
+        sec,
+        period,
+        clock,
+        awayScore: aScore,
+        homeScore: hScore,
+        margin: hScore - aScore,
+      });
+    }
+
+    // Parse spatial field-goal shot attempts (exclude 1-pt free throws)
+    if (!p.shootingPlay) continue;
+    const typeText = String(p?.type?.text || '');
+    const playText = String(p?.text || '');
+    if (/free throw/i.test(typeText) || /free throw/i.test(playText)) continue;
+    if (Number(p?.pointsAttempted) === 1 || Number(p?.scoreValue) === 1) continue;
+
+    const rawX = Number(p?.coordinate?.x);
+    const rawY = Number(p?.coordinate?.y);
+    if (
+      !Number.isFinite(rawX) ||
+      !Number.isFinite(rawY) ||
+      Math.abs(rawX) > 150 ||
+      Math.abs(rawY) > 150 ||
+      rawX < -10 ||
+      rawY < -10
+    ) {
+      continue;
+    }
+
+    let x = rawX;
+    let y = rawY;
+    const isLongHeave = /\b([5-9]\d)-foot/i.test(playText);
+    if (y > 47 && !isLongHeave) {
+      // Fold full-court opposite-end coordinates onto standard [0..50] x [-4..42] half-court
+      x = 50 - rawX;
+      y = 83.5 - rawY;
+    }
+    x = Math.round(Math.max(0.6, Math.min(49.4, x)) * 10) / 10;
+    y = Math.round(Math.max(-4.2, Math.min(41.5, y)) * 10) / 10;
+
+    const participantId = String(p?.participants?.[0]?.athlete?.id || '');
+    const pMeta = participantId ? playerMap.get(participantId) : undefined;
+    const teamId = String(p?.team?.id || '');
+    const side: 'away' | 'home' =
+      pMeta?.side ||
+      (teamId === game.away.id ? 'away' : teamId === game.home.id ? 'home' : 'away');
+
+    const made = Boolean(p.scoringPlay);
+    const isThree =
+      Number(p?.pointsAttempted) === 3 ||
+      Number(p?.scoreValue) === 3 ||
+      /three point|3-pt|3pt/i.test(`${typeText} ${playText}`);
+    const pts: 2 | 3 = isThree ? 3 : 2;
+    const zone: ShotZone =
+      pts === 3
+        ? 'three'
+        : Math.abs(x - 25) <= 8.2 && y <= 14.2
+        ? 'paint'
+        : 'midrange';
+
+    const remSec = clockToRemSec(clock, period);
+    const isClutch = period >= 4 && remSec <= 300;
+
+    shots.push({
+      id: String(p.id || `shot-${i}`),
+      period,
+      clock,
+      side,
+      playerId: participantId,
+      playerNameCn: pMeta?.nameCn || '',
+      x,
+      y,
+      made,
+      pts,
+      zone,
+      text: formatShotActionCn(pMeta?.nameCn || '', pts, made, playText, typeText),
+      isClutch,
+    });
+  }
+
+  // Fallback leadFlow from quarter linescores if play-by-play scoring timeline was empty
+  if (
+    rawScoringTimeline.length <= 1 &&
+    game.away.linescores.length > 0 &&
+    game.home.linescores.length > 0
+  ) {
+    let aCum = 0;
+    let hCum = 0;
+    const qLen = Math.min(game.away.linescores.length, game.home.linescores.length);
+    for (let q = 0; q < qLen; q++) {
+      aCum += game.away.linescores[q] || 0;
+      hCum += game.home.linescores[q] || 0;
+      const pNum = q + 1;
+      rawScoringTimeline.push({
+        sec: pNum <= 4 ? pNum * 720 : 2880 + (pNum - 4) * 300,
+        period: pNum,
+        clock: '0:00',
+        awayScore: aCum,
+        homeScore: hCum,
+        margin: hCum - aCum,
+      });
+    }
+  } else if (
+    rawScoringTimeline.length > 1 &&
+    game.away.score !== null &&
+    game.home.score !== null
+  ) {
+    const last = rawScoringTimeline[rawScoringTimeline.length - 1];
+    if (last.awayScore !== game.away.score || last.homeScore !== game.home.score) {
+      const endSec =
+        game.state === 'post'
+          ? game.period <= 4
+            ? 2880
+            : 2880 + (game.period - 4) * 300
+          : periodClockToElapsedSec(game.period || 4, game.displayClock || '0:00');
+      rawScoringTimeline.push({
+        sec: Math.max(last.sec, endSec),
+        period: Math.max(1, game.period || last.period),
+        clock: game.state === 'post' ? '0:00' : game.displayClock || '0:00',
+        awayScore: game.away.score,
+        homeScore: game.home.score,
+        margin: game.home.score - game.away.score,
+      });
+    }
+  }
+
+  // Compute summary metrics across full timeline
+  let maxAwayLead = 0;
+  let maxHomeLead = 0;
+  let leadChanges = 0;
+  let ties = 0;
+  let lastLeaderSign = 0;
+  let maxHomeIdx = 0;
+  let maxAwayIdx = 0;
+
+  for (let i = 1; i < rawScoringTimeline.length; i++) {
+    const pt = rawScoringTimeline[i];
+    const prev = rawScoringTimeline[i - 1];
+    if (pt.margin > maxHomeLead) {
+      maxHomeLead = pt.margin;
+      maxHomeIdx = i;
+    }
+    if (-pt.margin > maxAwayLead) {
+      maxAwayLead = -pt.margin;
+      maxAwayIdx = i;
+    }
+    if (pt.margin === 0 && prev.margin !== 0) {
+      ties += 1;
+    }
+    const sign = Math.sign(pt.margin);
+    if (sign !== 0) {
+      if (lastLeaderSign !== 0 && sign !== lastLeaderSign) {
+        leadChanges += 1;
+      }
+      lastLeaderSign = sign;
+    }
+  }
+
+  // Detect strongest scoring run within <= 330s game window
+  let bestRun: GameFlowSummary['bestRun'] = null;
+  let bestRunRank = 0;
+  for (let i = 0; i < rawScoringTimeline.length; i++) {
+    for (let j = i + 1; j < rawScoringTimeline.length; j++) {
+      const dt = rawScoringTimeline[j].sec - rawScoringTimeline[i].sec;
+      if (dt > 330) break;
+      const hGain = rawScoringTimeline[j].homeScore - rawScoringTimeline[i].homeScore;
+      const aGain = rawScoringTimeline[j].awayScore - rawScoringTimeline[i].awayScore;
+
+      if (hGain >= 8 && aGain <= 3 && hGain - aGain >= 7) {
+        const rank = (hGain - aGain) * 12 + hGain - aGain * 3;
+        if (rank > bestRunRank) {
+          bestRunRank = rank;
+          const pNum = rawScoringTimeline[j].period;
+          bestRun = {
+            side: 'home',
+            ptsFor: hGain,
+            ptsAgainst: aGain,
+            periodLabel: pNum <= 4 ? `Q${pNum}` : `OT${pNum - 4}`,
+          };
+        }
+      }
+      if (aGain >= 8 && hGain <= 3 && aGain - hGain >= 7) {
+        const rank = (aGain - hGain) * 12 + aGain - hGain * 3;
+        if (rank > bestRunRank) {
+          bestRunRank = rank;
+          const pNum = rawScoringTimeline[j].period;
+          bestRun = {
+            side: 'away',
+            ptsFor: aGain,
+            ptsAgainst: hGain,
+            periodLabel: pNum <= 4 ? `Q${pNum}` : `OT${pNum - 4}`,
+          };
+        }
+      }
+    }
+  }
+
+  // Downsample leadFlow to <= 96 crisp points while keeping key extrema
+  const targetLen = 92;
+  let leadFlow: LeadFlowPoint[] = rawScoringTimeline;
+  if (rawScoringTimeline.length > targetLen) {
+    const keepIndices = new Set<number>([
+      0,
+      rawScoringTimeline.length - 1,
+      maxHomeIdx,
+      maxAwayIdx,
+    ]);
+    const step = (rawScoringTimeline.length - 1) / (targetLen - 1);
+    for (let k = 0; k < targetLen; k++) {
+      keepIndices.add(Math.round(k * step));
+    }
+    // Also preserve quarter-change transitions
+    for (let i = 1; i < rawScoringTimeline.length; i++) {
+      if (rawScoringTimeline[i].period !== rawScoringTimeline[i - 1].period) {
+        keepIndices.add(i - 1);
+        keepIndices.add(i);
+      }
+    }
+    leadFlow = Array.from(keepIndices)
+      .sort((a, b) => a - b)
+      .map((idx) => rawScoringTimeline[idx]);
+  }
+
+  return {
+    shots,
+    leadFlow,
+    flowSummary: {
+      maxAwayLead,
+      maxHomeLead,
+      leadChanges,
+      ties,
+      bestRun,
+    },
+  };
+}
+
 export async function getGameDetail(
   eventId: string,
   simulate = false
 ): Promise<GameDetailResponse> {
   const { data: baseDetail } = await apiCache.getOrFetch(
-    `nba:detail:v2:${eventId}`,
+    `nba:detail:v3:${eventId}`,
     12_000,
     async () => {
       const raw = await fetchJson(`${ESPN_SUMMARY_URL}?event=${encodeURIComponent(eventId)}`);
@@ -714,6 +1054,14 @@ export async function getGameDetail(
         }
       }
 
+      const rawPlays: any[] = Array.isArray(raw?.plays) ? raw.plays : [];
+      const { shots, leadFlow, flowSummary } = parsePlaysForVisuals(
+        rawPlays,
+        game,
+        awayBox.players,
+        homeBox.players
+      );
+
       return {
         game,
         teamStats,
@@ -722,6 +1070,9 @@ export async function getGameDetail(
           home: homeBox,
         },
         winProbSeries,
+        shots,
+        leadFlow,
+        flowSummary,
         fetchedAt: new Date().toISOString(),
       } satisfies GameDetailResponse;
     },
@@ -774,6 +1125,54 @@ export async function getGameDetail(
       );
     }
 
+    const simSec = periodClockToElapsedSec(simGame.period, simGame.displayClock);
+    const simLeadFlow = baseDetail.leadFlow.filter((pt) => pt.sec < simSec);
+    if (simLeadFlow.length === 0) {
+      simLeadFlow.push({
+        sec: 0,
+        period: 1,
+        clock: '12:00',
+        awayScore: 0,
+        homeScore: 0,
+        margin: 0,
+      });
+    }
+    const simAway = simGame.away.score ?? 0;
+    const simHome = simGame.home.score ?? 0;
+    simLeadFlow.push({
+      sec: simSec,
+      period: simGame.period,
+      clock: simGame.displayClock,
+      awayScore: simAway,
+      homeScore: simHome,
+      margin: simHome - simAway,
+    });
+
+    const simShots = baseDetail.shots.slice(0, Math.max(24, Math.floor(baseDetail.shots.length * 0.88)));
+    if (simGame.lastAction && simGame.scoringSide) {
+      const is3 = simGame.lastAction.includes('+3');
+      const angle = ((st.clockSec * 17) % 140) - 70;
+      const rad = (angle * Math.PI) / 180;
+      const dist = is3 ? 25.2 : 5.5 + (st.clockSec % 9);
+      const sx = Math.round(Math.max(2, Math.min(48, 25 + Math.sin(rad) * dist)) * 10) / 10;
+      const sy = Math.round(Math.max(0.5, Math.min(32, Math.cos(rad) * dist)) * 10) / 10;
+      simShots.push({
+        id: `sim-${st.clockSec}`,
+        period: simGame.period,
+        clock: simGame.displayClock,
+        side: simGame.scoringSide,
+        playerId: '',
+        playerNameCn: '',
+        x: sx,
+        y: sy,
+        made: true,
+        pts: is3 ? 3 : 2,
+        zone: is3 ? 'three' : sy <= 13 ? 'paint' : 'midrange',
+        text: simGame.lastAction,
+        isClutch: st.clockSec <= 300,
+      });
+    }
+
     return {
       game: simGame,
       teamStats: baseDetail.teamStats,
@@ -788,6 +1187,13 @@ export async function getGameDetail(
         },
       },
       winProbSeries,
+      shots: simShots,
+      leadFlow: simLeadFlow,
+      flowSummary: {
+        ...baseDetail.flowSummary,
+        maxAwayLead: Math.max(baseDetail.flowSummary.maxAwayLead, simAway - simHome),
+        maxHomeLead: Math.max(baseDetail.flowSummary.maxHomeLead, simHome - simAway),
+      },
       fetchedAt: new Date().toISOString(),
     };
   }
@@ -800,7 +1206,7 @@ export async function getGameDetail(
 // ============================================================
 export async function getStandings(): Promise<StandingsResponse> {
   const { data } = await apiCache.getOrFetch(
-    'espn:standings:nba',
+    'espn:standings:nba:v2',
     300_000,
     async () => {
       const raw = await fetchJson(ESPN_STANDINGS_URL);
@@ -841,7 +1247,21 @@ export async function getStandings(): Promise<StandingsResponse> {
             ? `${rawStreak.slice(1)}连败`
             : rawStreak;
 
-          const diffNum = Number(statValue.get('differential') ?? 0);
+          const ppgStr = statDisplay.get('avgPointsFor') || '-';
+          const oppPpgStr = statDisplay.get('avgPointsAgainst') || '-';
+          const ppgNum =
+            Math.round(
+              Number(statValue.get('avgPointsFor') ?? ( parseFloat(ppgStr) || 0 )) * 10
+            ) / 10;
+          const oppPpgNum =
+            Math.round(
+              Number(statValue.get('avgPointsAgainst') ?? ( parseFloat(oppPpgStr) || 0 )) * 10
+            ) / 10;
+
+          const rawDiff =
+            statValue.get('differential') ??
+            (ppgNum > 0 && oppPpgNum > 0 ? ppgNum - oppPpgNum : 0);
+          const diffNum = Math.round(Number(rawDiff) * 10) / 10;
           const diffStr = diffNum > 0 ? `+${diffNum.toFixed(1)}` : diffNum.toFixed(1);
 
           return {
@@ -865,8 +1285,10 @@ export async function getStandings(): Promise<StandingsResponse> {
             last10: statDisplay.get('Last Ten Games') || '-',
             streak: streakCn,
             isWinStreak,
-            ppg: statDisplay.get('avgPointsFor') || '-',
-            oppPpg: statDisplay.get('avgPointsAgainst') || '-',
+            ppg: ppgNum > 0 ? ppgNum.toFixed(1) : ppgStr,
+            oppPpg: oppPpgNum > 0 ? oppPpgNum.toFixed(1) : oppPpgStr,
+            ppgNum,
+            oppPpgNum,
             diff: diffStr,
             diffNum,
           };
@@ -890,6 +1312,235 @@ export async function getStandings(): Promise<StandingsResponse> {
       };
     },
     3600_000
+  );
+
+  return data;
+}
+
+// ============================================================
+// Player Recent 10-Game Log & Shooting Splits
+// ============================================================
+function parseMadeAttempted(raw: string): [number, number] {
+  if (!raw || !raw.includes('-')) return [0, 0];
+  const [m, a] = raw.split('-').map((v) => Number(v) || 0);
+  return [m, a];
+}
+
+export async function getPlayerGameLog(playerId: string): Promise<PlayerGameLogResponse> {
+  const cleanId = String(playerId || '').trim();
+  if (!/^\d+$/.test(cleanId)) {
+    throw new Error('Invalid NBA athlete ID');
+  }
+
+  const { data } = await apiCache.getOrFetch(
+    `nba:player:gamelog:v2:${cleanId}`,
+    1800_000,
+    async () => {
+      const [gamelogSettled, bioSettled] = await Promise.allSettled([
+        fetchJson(`${ESPN_ATHLETE_GAMELOG_URL}/${cleanId}/gamelog`),
+        fetchJson(`${ESPN_ATHLETE_GAMELOG_URL}/${cleanId}`),
+      ]);
+
+      if (gamelogSettled.status !== 'fulfilled') {
+        throw gamelogSettled.reason;
+      }
+
+      const raw = gamelogSettled.value;
+      const bio = bioSettled.status === 'fulfilled' ? bioSettled.value?.athlete || {} : {};
+      const ath = raw?.athlete || bio || {};
+
+      const teamObj = ath?.team || bio?.team || {};
+      const teamMeta = teamObj?.abbreviation
+        ? resolveTeamMeta(teamObj.abbreviation, teamObj.shortDisplayName, teamObj.color)
+        : undefined;
+
+      const topLabels: string[] = Array.isArray(raw?.labels) && raw.labels.length > 0
+        ? raw.labels
+        : Array.isArray(raw?.names)
+        ? raw.names
+        : [];
+
+      const eventsDict: Record<string, any> =
+        raw?.events && typeof raw.events === 'object' && !Array.isArray(raw.events)
+          ? raw.events
+          : {};
+
+      const seasonTypes: any[] = Array.isArray(raw?.seasonTypes) ? raw.seasonTypes : [];
+      // Prefer non-preseason categories if available
+      const mainSeasonTypes = seasonTypes.filter(
+        (st) => !/preseason/i.test(String(st?.displayName || ''))
+      );
+      const targetSeasonTypes = mainSeasonTypes.length > 0 ? mainSeasonTypes : seasonTypes;
+
+      interface RawCollectedRow {
+        timestamp: number;
+        item: PlayerGameLogItem;
+      }
+
+      const collected: RawCollectedRow[] = [];
+      const seenEventIds = new Set<string>();
+      let seasonLabel = String(raw?.season?.displayName || targetSeasonTypes[0]?.displayName || '本赛季');
+
+      for (const st of targetSeasonTypes) {
+        const categories: any[] = Array.isArray(st?.categories) ? st.categories : [];
+        for (const cat of categories) {
+          const catEvents: any[] = Array.isArray(cat?.events) ? cat.events : [];
+          if (catEvents.length === 0) continue;
+
+          const labels: string[] =
+            Array.isArray(cat?.labels) && cat.labels.length > 0
+              ? cat.labels
+              : Array.isArray(cat?.names) && cat.names.length > 0
+              ? cat.names
+              : topLabels;
+
+          const findCol = (...candidates: string[]) => {
+            for (const c of candidates) {
+              const idx = labels.findIndex((l) => String(l).toUpperCase() === c.toUpperCase());
+              if (idx >= 0) return idx;
+            }
+            return -1;
+          };
+
+          const iMin = findCol('MIN', 'minutes');
+          const iPts = findCol('PTS', 'points');
+          const iReb = findCol('REB', 'totalRebounds');
+          const iAst = findCol('AST', 'assists');
+          const iStl = findCol('STL', 'steals');
+          const iBlk = findCol('BLK', 'blocks');
+          const iFg = findCol('FG', 'fieldGoalsMade-fieldGoalsAttempted');
+          const iFg3 = findCol('3PT', '3P', 'threePointFieldGoalsMade-threePointFieldGoalsAttempted');
+          const iFt = findCol('FT', 'freeThrowsMade-freeThrowsAttempted');
+          const iPm = findCol('+/-', 'PLUSMINUS', 'plusMinus');
+
+          for (const evRow of catEvents) {
+            const evId = String(evRow?.eventId || evRow?.id || '');
+            if (!evId || seenEventIds.has(evId)) continue;
+            const stats: string[] = Array.isArray(evRow?.stats) ? evRow.stats : [];
+            if (stats.length === 0) continue;
+            seenEventIds.add(evId);
+
+            const meta = eventsDict[evId] || evRow || {};
+            const gameDateIso = String(meta?.gameDate || meta?.date || '');
+            const ts = Date.parse(gameDateIso) || 0;
+            const dtObj = ts ? new Date(ts) : null;
+            const dateShort = dtObj
+              ? `${dtObj.getMonth() + 1}/${String(dtObj.getDate()).padStart(2, '0')}`
+              : '';
+
+            const opp = meta?.opponent || {};
+            const oppMeta = resolveTeamMeta(opp.abbreviation || '', opp.displayName || '');
+            const atVs = String(meta?.atVs || '').toLowerCase();
+            const isHome = atVs !== '@' && atVs !== 'at';
+            const rawRes = String(meta?.gameResult || '').toUpperCase();
+            const result: 'W' | 'L' | '' = rawRes === 'W' ? 'W' : rawRes === 'L' ? 'L' : '';
+
+            const getVal = (idx: number) => (idx >= 0 && stats[idx] !== undefined ? String(stats[idx]) : '0');
+            const [fgMade, fgAtt] = parseMadeAttempted(getVal(iFg));
+            const [fg3Made, fg3Att] = parseMadeAttempted(getVal(iFg3));
+            const [ftMade, ftAtt] = parseMadeAttempted(getVal(iFt));
+            const minRaw = getVal(iMin);
+            const minNum = minRaw.includes(':')
+              ? Number(minRaw.split(':')[0]) || 0
+              : Number(minRaw) || 0;
+
+            collected.push({
+              timestamp: ts,
+              item: {
+                eventId: evId,
+                date: dateShort,
+                opponentAbbr: oppMeta.abbr,
+                opponentNameCn: oppMeta.nameCn,
+                isHome,
+                result,
+                scoreText: String(meta?.score || ''),
+                min: minNum,
+                pts: Number(getVal(iPts)) || 0,
+                reb: Number(getVal(iReb)) || 0,
+                ast: Number(getVal(iAst)) || 0,
+                stl: Number(getVal(iStl)) || 0,
+                blk: Number(getVal(iBlk)) || 0,
+                fgMade,
+                fgAtt,
+                fg3Made,
+                fg3Att,
+                ftMade,
+                ftAtt,
+                plusMinus: Number(getVal(iPm)) || 0,
+              },
+            });
+          }
+        }
+      }
+
+      // Sort oldest -> newest so left-to-right chart reads naturally forward in time
+      collected.sort((a, b) => a.timestamp - b.timestamp);
+      const allGames = collected.map((c) => c.item);
+      const recent10 = allGames.slice(-10);
+
+      const n = allGames.length || 1;
+      let sumPts = 0;
+      let sumReb = 0;
+      let sumAst = 0;
+      let sumFg3M = 0;
+      let sumFgM = 0;
+      let sumFgA = 0;
+      let sumFg3A = 0;
+      let sumFtM = 0;
+      let sumFtA = 0;
+
+      for (const g of allGames) {
+        sumPts += g.pts;
+        sumReb += g.reb;
+        sumAst += g.ast;
+        sumFg3M += g.fg3Made;
+        sumFgM += g.fgMade;
+        sumFgA += g.fgAtt;
+        sumFg3A += g.fg3Att;
+        sumFtM += g.ftMade;
+        sumFtA += g.ftAtt;
+      }
+
+      const round1 = (v: number) => Math.round(v * 10) / 10;
+      const fgPct = sumFgA > 0 ? round1((sumFgM / sumFgA) * 100) : 0;
+      const fg3Pct = sumFg3A > 0 ? round1((sumFg3M / sumFg3A) * 100) : 0;
+      const ftPct = sumFtA > 0 ? round1((sumFtM / sumFtA) * 100) : 0;
+      const tsDenom = 2 * (sumFgA + 0.44 * sumFtA);
+      const tsPct = tsDenom > 0 ? round1((sumPts / tsDenom) * 100) : 0;
+
+      const displayName = ath.displayName || bio.displayName || '';
+      const shortName = ath.shortName || bio.shortName || displayName;
+
+      return {
+        playerId: cleanId,
+        name: displayName,
+        nameCn: resolvePlayerCn(displayName, shortName),
+        headshot:
+          ath.headshot?.href ||
+          bio.headshot?.href ||
+          `https://a.espncdn.com/i/headshots/nba/players/full/${cleanId}.png`,
+        jersey: ath.jersey || bio.jersey,
+        position: ath.position?.abbreviation || bio.position?.abbreviation,
+        teamAbbr: teamMeta?.abbr,
+        teamNameCn: teamMeta?.nameCn,
+        teamColor: teamMeta?.color,
+        seasonLabel: seasonLabel.replace(/Regular Season/i, '常规赛').replace(/Postseason/i, '季后赛'),
+        averages: {
+          gamesCount: allGames.length,
+          pts: round1(sumPts / n),
+          reb: round1(sumReb / n),
+          ast: round1(sumAst / n),
+          fg3Made: round1(sumFg3M / n),
+          fgPct,
+          fg3Pct,
+          ftPct,
+          tsPct,
+        },
+        games: recent10,
+        fetchedAt: new Date().toISOString(),
+      } satisfies PlayerGameLogResponse;
+    },
+    21600_000
   );
 
   return data;
