@@ -1,0 +1,256 @@
+import { AnimatePresence, motion } from 'motion/react';
+import { ChevronRight, Zap } from 'lucide-react';
+import type { NormalizedGame, TeamSide } from '../types/nba';
+import { RollingNumber } from './RollingNumber';
+
+interface GameCardProps {
+  game: NormalizedGame;
+  onSelect: (game: NormalizedGame) => void;
+}
+
+function TeamRow({
+  side,
+  isLive,
+  isPost,
+  isScoringSide,
+}: {
+  side: TeamSide;
+  isLive: boolean;
+  isPost: boolean;
+  isScoringSide: boolean;
+}) {
+  const dimmed = isPost && !side.winner;
+
+  return (
+    <div className="flex items-center justify-between gap-3 py-1.5">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100/80 p-1.5 dark:bg-zinc-800/80">
+          <img
+            src={side.logo}
+            alt={side.nameCn}
+            loading="lazy"
+            className="h-full w-full object-contain"
+          />
+          {isLive && isScoringSide && (
+            <span className="absolute -right-0.5 -top-0.5 flex h-2.5 w-2.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-80" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+            </span>
+          )}
+        </div>
+
+        <div className="min-w-0">
+          <div className="flex items-baseline gap-1.5">
+            <span
+              className={`truncate text-[15px] font-semibold tracking-tight transition-colors ${
+                dimmed
+                  ? 'text-zinc-500 dark:text-zinc-400'
+                  : 'text-zinc-900 dark:text-zinc-50'
+              }`}
+            >
+              {side.nameCn}
+            </span>
+            <span className="text-[11px] font-medium text-zinc-400 tabular-nums dark:text-zinc-500">
+              {side.abbr}
+            </span>
+          </div>
+          {side.record && (
+            <div className="text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
+              {side.record}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <RollingNumber
+          value={side.score}
+          className={`text-2xl font-bold tracking-tight ${
+            dimmed
+              ? 'text-zinc-400 dark:text-zinc-500'
+              : 'text-zinc-950 dark:text-white'
+          }`}
+        />
+        {isPost && (
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              side.winner ? 'bg-zinc-900 dark:bg-zinc-100' : 'bg-transparent'
+            }`}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function GameCard({ game, onSelect }: GameCardProps) {
+  const isLive = game.state === 'in';
+  const isPost = game.state === 'post';
+  const hasLinescores =
+    game.away.linescores.length > 0 && game.home.linescores.length > 0;
+
+  // Pick standout player summary when finished
+  const awayStar = game.away.topPerformers.find((p) => p.category === 'points');
+  const homeStar = game.home.topPerformers.find((p) => p.category === 'points');
+
+  return (
+    <motion.article
+      layout
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.97 }}
+      whileHover={{ y: -2 }}
+      whileTap={{ scale: 0.985 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+      onClick={() => onSelect(game)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(game);
+        }
+      }}
+      className={`group relative cursor-pointer overflow-hidden rounded-2xl border bg-white p-4 transition-shadow select-none hover:shadow-md dark:bg-zinc-900/95 ${
+        isLive
+          ? 'border-emerald-500/35 shadow-sm shadow-emerald-500/5 dark:border-emerald-500/30'
+          : 'border-zinc-200/80 shadow-2xs dark:border-zinc-800/90'
+      }`}
+    >
+      {/* Subtle ambient team-color wash at top */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-16 opacity-[0.045] dark:opacity-[0.09]"
+        style={{
+          background: `linear-gradient(90deg, ${game.away.color} 0%, transparent 50%, ${game.home.color} 100%)`,
+        }}
+      />
+
+      {/* Header row: Status badge + quarter mini-header or venue */}
+      <div className="relative mb-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {isLive ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 tabular-nums dark:bg-emerald-400/15 dark:text-emerald-300">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+              {game.statusText}
+            </span>
+          ) : (
+            <span
+              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ${
+                isPost
+                  ? 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'
+                  : 'bg-blue-500/10 text-blue-600 dark:bg-blue-400/15 dark:text-blue-300'
+              }`}
+            >
+              {game.statusText}
+            </span>
+          )}
+
+          {game.isSimulated && (
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+              <Zap className="h-2.5 w-2.5" />
+              演练流
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1 text-[11px] font-medium text-zinc-400 transition-colors group-hover:text-zinc-700 dark:text-zinc-500 dark:group-hover:text-zinc-300">
+          <span>技术统计</span>
+          <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+        </div>
+      </div>
+
+      {/* Away & Home Score Rows */}
+      <div className="relative divide-y divide-zinc-100 dark:divide-zinc-800/70">
+        <TeamRow
+          side={game.away}
+          isLive={isLive}
+          isPost={isPost}
+          isScoringSide={game.scoringSide === 'away'}
+        />
+        <TeamRow
+          side={game.home}
+          isLive={isLive}
+          isPost={isPost}
+          isScoringSide={game.scoringSide === 'home'}
+        />
+      </div>
+
+      {/* Live Win Probability Micro-Bar */}
+      {isLive && typeof game.winProbHome === 'number' && (
+        <div className="mt-3 space-y-1">
+          <div className="flex justify-between text-[10px] font-medium text-zinc-400 tabular-nums dark:text-zinc-500">
+            <span>
+              {game.away.nameCn} 胜率 {100 - game.winProbHome}%
+            </span>
+            <span>
+              {game.home.nameCn} 胜率 {game.winProbHome}%
+            </span>
+          </div>
+          <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+            <motion.div
+              animate={{ width: `${100 - game.winProbHome}%` }}
+              transition={{ type: 'spring', stiffness: 260, damping: 30 }}
+              style={{ backgroundColor: game.away.color }}
+              className="h-full opacity-85"
+            />
+            <motion.div
+              animate={{ width: `${game.winProbHome}%` }}
+              transition={{ type: 'spring', stiffness: 260, damping: 30 }}
+              style={{ backgroundColor: game.home.color }}
+              className="h-full opacity-85"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Footer: Live Play Ticker OR Quarter Scores / Top Scorers */}
+      <div className="mt-3 border-t border-zinc-100 pt-2.5 dark:border-zinc-800/80">
+        {isLive && game.lastAction ? (
+          <div className="h-5 overflow-hidden">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div
+                key={game.lastAction}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="flex items-center gap-1.5 truncate text-xs font-medium text-zinc-600 dark:text-zinc-300"
+              >
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                <span className="truncate">{game.lastAction}</span>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        ) : hasLinescores ? (
+          <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
+            <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+              {game.away.linescores.map((qScore, i) => (
+                <span key={i} className="whitespace-nowrap">
+                  <span className="mr-0.5 text-[10px] text-zinc-300 dark:text-zinc-600">
+                    {i < 4 ? `Q${i + 1}` : `OT`}
+                  </span>
+                  {qScore}-{game.home.linescores[i] ?? 0}
+                </span>
+              ))}
+            </div>
+            {(awayStar || homeStar) && (
+              <span className="shrink-0 rounded-md bg-zinc-100/80 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                {Number(awayStar?.value || 0) >= Number(homeStar?.value || 0)
+                  ? `${awayStar?.nameCn} ${awayStar?.value}分`
+                  : `${homeStar?.nameCn} ${homeStar?.value}分`}
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center justify-between text-[11px] text-zinc-400 dark:text-zinc-500">
+            <span className="truncate">{game.venue || '常规赛'}</span>
+            <span>点击查看前瞻与阵容</span>
+          </div>
+        )}
+      </div>
+    </motion.article>
+  );
+}
