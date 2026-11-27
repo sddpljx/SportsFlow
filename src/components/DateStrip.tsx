@@ -60,13 +60,13 @@ export function DateStrip({
   }, [selectedDate, todayDate]);
 
   return (
-    <div className="flex items-center justify-between gap-2.5 py-2.5">
+    <div className="flex items-center justify-between gap-1.5 py-1.5 sm:gap-2.5 sm:py-2.5">
       {/* Primary "Upcoming" Stream Pill (Default Mode) */}
-      <div className="flex shrink-0 items-center gap-2.5">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
         <button
           type="button"
           onClick={() => onSelectDate(null)}
-          className={`relative flex flex-col items-center rounded-2xl px-3.5 py-1.5 text-center transition-colors select-none sm:px-4 ${
+          className={`relative flex flex-row items-center gap-1 rounded-xl px-2.5 py-1.5 text-center transition-colors select-none sm:flex-col sm:gap-0 sm:rounded-2xl sm:px-4 ${
             isUpcoming
               ? 'text-white dark:text-zinc-950'
               : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white'
@@ -76,31 +76,31 @@ export function DateStrip({
             <motion.div
               layoutId="active-date-pill"
               transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-              className="absolute inset-0 rounded-2xl bg-zinc-900 shadow-xs dark:bg-zinc-100"
+              className="absolute inset-0 rounded-xl bg-zinc-900 shadow-xs sm:rounded-2xl dark:bg-zinc-100"
             />
           ) : (
-            <div className="absolute inset-0 rounded-2xl border border-zinc-200/80 bg-white/75 dark:border-zinc-800 dark:bg-zinc-900/75" />
+            <div className="absolute inset-0 rounded-xl border border-zinc-200/80 bg-white/75 sm:rounded-2xl dark:border-zinc-800 dark:bg-zinc-900/75" />
           )}
           <span
-            className={`relative z-10 flex items-center gap-1 text-[11px] font-bold ${
+            className={`relative z-10 flex items-center gap-1 text-[11px] font-bold whitespace-nowrap ${
               isUpcoming
                 ? 'text-amber-300 dark:text-amber-600'
                 : 'text-amber-500'
             }`}
           >
-            <Flame className="h-3 w-3 fill-current" />
-            <span>近期焦点</span>
+            <Flame className="h-3 w-3 shrink-0 fill-current" />
+            <span className="hidden sm:inline">近期焦点</span>
           </span>
-          <span className="relative z-10 mt-0.5 text-[13px] font-extrabold whitespace-nowrap">
+          <span className="relative z-10 text-xs font-extrabold whitespace-nowrap sm:mt-0.5 sm:text-[13px]">
             即将进行
           </span>
         </button>
 
-        <div className="h-7 w-px bg-zinc-200/80 dark:bg-zinc-800" />
+        <div className="h-5 w-px bg-zinc-200/80 sm:h-7 dark:bg-zinc-800" />
       </div>
 
       {/* Retained Date Filter Strip */}
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5">
         <button
           type="button"
           onClick={() =>
@@ -112,7 +112,7 @@ export function DateStrip({
           <ChevronLeft className="h-4 w-4" />
         </button>
 
-        <div className="no-scrollbar flex flex-1 items-center justify-start gap-1.5 overflow-x-auto px-0.5 sm:justify-center">
+        <div className="no-scrollbar flex flex-1 items-center justify-start gap-1 overflow-x-auto px-0.5 sm:justify-center sm:gap-1.5">
           {days.map((d) => {
             const meta = formatBeijingDateMeta(d, todayDate);
             const active = d === selectedDate;
@@ -121,7 +121,7 @@ export function DateStrip({
                 key={d}
                 type="button"
                 onClick={() => onSelectDate(d)}
-                className={`relative flex min-w-[70px] shrink-0 flex-col items-center rounded-2xl px-3 py-1.5 text-center transition-colors select-none sm:min-w-[84px] ${
+                className={`relative flex min-w-[54px] shrink-0 flex-col items-center rounded-xl px-2 py-1 text-center transition-colors select-none sm:min-w-[84px] sm:rounded-2xl sm:px-3 sm:py-1.5 ${
                   active
                     ? 'text-zinc-950 dark:text-white'
                     : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -131,17 +131,18 @@ export function DateStrip({
                   <motion.div
                     layoutId="active-date-pill"
                     transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-                    className="absolute inset-0 rounded-2xl bg-white shadow-xs ring-1 ring-zinc-200/95 dark:bg-zinc-800/95 dark:ring-zinc-700/80"
+                    className="absolute inset-0 rounded-xl bg-white shadow-xs ring-1 ring-zinc-200/95 sm:rounded-2xl dark:bg-zinc-800/95 dark:ring-zinc-700/80"
                   />
                 )}
-                <span className="relative z-10 flex items-center gap-1 text-xs font-semibold">
+                <span className="relative z-10 flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap sm:text-xs">
                   {meta.relative}
                   {meta.isToday && !active && (
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   )}
                 </span>
-                <span className="relative z-10 mt-0.5 text-[13px] font-bold tabular-nums">
-                  {meta.monthDay}
+                <span className="relative z-10 text-xs font-bold whitespace-nowrap tabular-nums sm:mt-0.5 sm:text-[13px]">
+                  <span className="sm:hidden">{meta.shortMd}</span>
+                  <span className="hidden sm:inline">{meta.monthDay}</span>
                 </span>
               </button>
             );
@@ -179,13 +180,13 @@ export function DateStrip({
           }}
           title="按日历选择任意日期"
           aria-label="按日历选择日期"
-          className={`flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold shadow-2xs transition active:scale-95 ${
+          className={`flex h-8 w-8 items-center justify-center gap-1.5 rounded-full border text-xs font-semibold whitespace-nowrap shadow-2xs transition active:scale-95 sm:h-9 sm:w-auto sm:px-3 ${
             selectedDate !== null && !days.includes(selectedDate)
               ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950'
               : 'border-zinc-200/80 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-white'
           }`}
         >
-          <Calendar className="h-3.5 w-3.5" />
+          <Calendar className="h-3.5 w-3.5 shrink-0" />
           <span className="hidden md:inline">选日期</span>
         </button>
         <input

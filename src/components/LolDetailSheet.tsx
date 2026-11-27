@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useDragControls } from 'motion/react';
 import { Activity, Shield, Swords, X } from 'lucide-react';
 import type {
   LolGoldDiffPoint,
@@ -183,6 +183,37 @@ function GoldDiffChart({
   );
 }
 
+function ChampionPortrait({
+  src,
+  nameCn,
+  ringCls,
+}: {
+  src: string;
+  nameCn: string;
+  ringCls: string;
+}) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <div
+      className={`flex h-11 w-11 items-center justify-center overflow-hidden rounded-2xl bg-zinc-900 ring-2 sm:h-12 sm:w-12 ${ringCls}`}
+    >
+      {src && !broken ? (
+        <img
+          src={src}
+          alt={nameCn}
+          loading="lazy"
+          onError={() => setBroken(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <span className="text-xs font-extrabold text-zinc-200 select-none">
+          {(nameCn || '英').slice(0, 1)}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function LaneMatchupRow({
   blueP,
   redP,
@@ -197,18 +228,18 @@ function LaneMatchupRow({
   const blueShare = Math.round((blueP.totalGold / totalLaneGold) * 100);
 
   return (
-    <div className="rounded-2xl border border-zinc-200/80 bg-white p-3.5 transition-colors hover:border-zinc-300/90 sm:p-4 dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-[1fr_120px_1fr] md:items-center">
+    <div className="rounded-2xl border border-zinc-200/80 bg-white p-3 transition-colors hover:border-zinc-300/90 sm:p-4 dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_120px_1fr] md:items-center md:gap-3.5">
         {/* Blue Player */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <div className="relative shrink-0">
-              <img
+              <ChampionPortrait
                 src={blueP.championAvatar}
-                alt={blueP.championNameCn}
-                className="h-12 w-12 rounded-2xl object-cover ring-2 ring-sky-500/45"
+                nameCn={blueP.championNameCn}
+                ringCls="ring-sky-500/45"
               />
-              <span className="absolute -bottom-1 -right-1 rounded-md bg-zinc-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white tabular-nums ring-1 ring-white/20">
+              <span className="absolute -right-1 -bottom-1 rounded-md bg-zinc-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white tabular-nums ring-1 ring-white/20">
                 Lv.{blueP.level}
               </span>
             </div>
@@ -285,13 +316,13 @@ function LaneMatchupRow({
         </div>
 
         {/* Red Player */}
-        <div className="flex flex-wrap items-center justify-between gap-3 md:flex-row-reverse">
-          <div className="flex min-w-0 items-center gap-3 md:flex-row-reverse md:text-right">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 md:flex-row-reverse">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3 md:flex-row-reverse md:text-right">
             <div className="relative shrink-0">
-              <img
+              <ChampionPortrait
                 src={redP.championAvatar}
-                alt={redP.championNameCn}
-                className="h-12 w-12 rounded-2xl object-cover ring-2 ring-rose-500/45"
+                nameCn={redP.championNameCn}
+                ringCls="ring-rose-500/45"
               />
               <span className="absolute -bottom-1 -left-1 rounded-md bg-zinc-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white tabular-nums ring-1 ring-white/20">
                 Lv.{redP.level}
@@ -357,6 +388,7 @@ export function LolDetailSheet({
   onClose,
 }: LolDetailSheetProps) {
   const isMobile = useIsMobile();
+  const dragControls = useDragControls();
   const [tab, setTab] = useState<'lanes' | 'gold'>('lanes');
 
   const match = detail?.match ?? seedMatch;
@@ -402,6 +434,8 @@ export function LolDetailSheet({
             exit={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 12 }}
             transition={{ type: 'spring', stiffness: 400, damping: 36 }}
             drag={isMobile ? 'y' : false}
+            dragControls={dragControls}
+            dragListener={false}
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0.04, bottom: 0.55 }}
             onDragEnd={(_, info) => {
@@ -409,16 +443,26 @@ export function LolDetailSheet({
                 onClose();
               }
             }}
-            className="relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-zinc-200/80 bg-white shadow-2xl md:max-h-[90vh] md:max-w-4xl lg:max-w-[980px] md:rounded-3xl dark:border-zinc-800 dark:bg-zinc-900"
+            className="relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-zinc-200/80 bg-white shadow-2xl md:max-h-[90vh] md:max-w-4xl md:rounded-3xl lg:max-w-[980px] dark:border-zinc-800 dark:bg-zinc-900"
           >
             {isMobile && (
-              <div className="flex justify-center pt-2.5 pb-1">
+              <div
+                onPointerDown={(e) => dragControls.start(e)}
+                className="flex shrink-0 cursor-grab touch-none justify-center pt-2 pb-0.5 active:cursor-grabbing"
+              >
                 <div className="h-1.5 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700" />
               </div>
             )}
 
             {/* Series Header */}
-            <div className="relative overflow-hidden border-b border-zinc-100 px-5 pt-3.5 pb-4 md:px-6 md:pt-5 dark:border-zinc-800">
+            <div
+              onPointerDown={(e) => {
+                if (isMobile && !(e.target as HTMLElement).closest('button')) {
+                  dragControls.start(e);
+                }
+              }}
+              className="relative shrink-0 overflow-x-clip border-b border-zinc-100 px-3.5 pt-2 pb-3.5 sm:px-5 md:px-6 md:pt-5 md:pb-4 dark:border-zinc-800"
+            >
               <div
                 className="pointer-events-none absolute inset-x-0 top-0 h-28 opacity-[0.06] dark:opacity-[0.11]"
                 style={{
@@ -431,28 +475,28 @@ export function LolDetailSheet({
                 type="button"
                 onClick={onClose}
                 aria-label="关闭详情"
-                className="absolute right-4 top-3.5 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
+                className="absolute top-2 right-3 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 sm:top-3.5 sm:right-4 sm:h-9 sm:w-9 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
 
-              <div className="relative flex items-center justify-center gap-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                <span className="rounded-lg bg-zinc-900 px-2.5 py-0.5 font-extrabold text-white dark:bg-zinc-800 dark:text-zinc-100">
+              <div className="relative flex items-center justify-center gap-1.5 px-9 text-xs font-semibold whitespace-nowrap text-zinc-500 sm:gap-2 sm:px-10 dark:text-zinc-400">
+                <span className="shrink-0 rounded-lg bg-zinc-900 px-2 py-0.5 font-extrabold text-white sm:px-2.5 dark:bg-zinc-800 dark:text-zinc-100">
                   {match.leagueName}
                 </span>
                 {match.blockName && (
                   <>
                     <span>·</span>
-                    <span>{match.blockName}</span>
+                    <span className="max-w-[120px] truncate sm:max-w-none">{match.blockName}</span>
                   </>
                 )}
                 <span>·</span>
-                <span className="font-bold">BO{match.bestOf}</span>
+                <span className="shrink-0 font-bold">BO{match.bestOf}</span>
               </div>
 
-              <div className="relative mt-3.5 grid grid-cols-3 items-center gap-2">
-                <div className="flex flex-col items-center text-center">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-zinc-900 p-2.5 ring-1 ring-black/10 md:h-16 md:w-16 dark:bg-zinc-800 dark:ring-white/10">
+              <div className="relative mt-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:mt-3.5 sm:grid-cols-3">
+                <div className="flex min-w-0 flex-col items-center text-center">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 p-2 ring-1 ring-black/10 sm:h-14 sm:w-14 sm:p-2.5 md:h-16 md:w-16 dark:bg-zinc-800 dark:ring-white/10">
                     {match.teamA.logo && (
                       <img
                         src={match.teamA.logo}
@@ -461,30 +505,30 @@ export function LolDetailSheet({
                       />
                     )}
                   </div>
-                  <span className="mt-2 text-base font-extrabold text-zinc-900 dark:text-white">
+                  <span className="mt-1.5 text-sm font-extrabold text-zinc-900 sm:mt-2 sm:text-base dark:text-white">
                     {match.teamA.code}
                   </span>
-                  <span className="max-w-[140px] truncate text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  <span className="max-w-full truncate text-[11px] font-medium text-zinc-500 sm:max-w-[140px] sm:text-xs dark:text-zinc-400">
                     {match.teamA.name}
                   </span>
                 </div>
 
-                <div className="flex flex-col items-center justify-center">
-                  <div className="flex items-center gap-3 sm:gap-4">
+                <div className="flex flex-col items-center justify-center px-1">
+                  <div className="flex items-center gap-2.5 sm:gap-4">
                     <RollingNumber
                       value={match.teamA.gameWins}
-                      className="text-4xl font-black sm:text-5xl"
+                      className="text-3xl font-black sm:text-5xl"
                     />
-                    <span className="text-2xl font-light text-zinc-300 dark:text-zinc-600">
+                    <span className="text-xl font-light text-zinc-300 sm:text-2xl dark:text-zinc-600">
                       :
                     </span>
                     <RollingNumber
                       value={match.teamB.gameWins}
-                      className="text-4xl font-black sm:text-5xl"
+                      className="text-3xl font-black sm:text-5xl"
                     />
                   </div>
                   <span
-                    className={`mt-1.5 text-xs font-bold tabular-nums ${
+                    className={`mt-1 text-[11px] font-bold whitespace-nowrap tabular-nums sm:mt-1.5 sm:text-xs ${
                       match.state === 'inProgress'
                         ? 'text-emerald-600 dark:text-emerald-400'
                         : 'text-zinc-500 dark:text-zinc-400'
@@ -494,8 +538,8 @@ export function LolDetailSheet({
                   </span>
                 </div>
 
-                <div className="flex flex-col items-center text-center">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-zinc-900 p-2.5 ring-1 ring-black/10 md:h-16 md:w-16 dark:bg-zinc-800 dark:ring-white/10">
+                <div className="flex min-w-0 flex-col items-center text-center">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 p-2 ring-1 ring-black/10 sm:h-14 sm:w-14 sm:p-2.5 md:h-16 md:w-16 dark:bg-zinc-800 dark:ring-white/10">
                     {match.teamB.logo && (
                       <img
                         src={match.teamB.logo}
@@ -504,49 +548,51 @@ export function LolDetailSheet({
                       />
                     )}
                   </div>
-                  <span className="mt-2 text-base font-extrabold text-zinc-900 dark:text-white">
+                  <span className="mt-1.5 text-sm font-extrabold text-zinc-900 sm:mt-2 sm:text-base dark:text-white">
                     {match.teamB.code}
                   </span>
-                  <span className="max-w-[140px] truncate text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  <span className="max-w-full truncate text-[11px] font-medium text-zinc-500 sm:max-w-[140px] sm:text-xs dark:text-zinc-400">
                     {match.teamB.name}
                   </span>
                 </div>
               </div>
 
               {/* Game Number Switcher + Sub-View Tabs */}
-              <div className="relative mt-4 flex flex-wrap items-center justify-between gap-2.5">
-                <div className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-2xl bg-zinc-100 p-1 dark:bg-zinc-800">
-                  {(detail?.gamesNav ?? []).map((g) => {
-                    const playable = g.state === 'completed' || g.state === 'inProgress';
-                    const active = currentGameNum === g.number;
-                    return (
-                      <button
-                        key={g.gameId}
-                        type="button"
-                        disabled={!playable}
-                        onClick={() => onSelectGameNum(g.number)}
-                        className={`relative rounded-xl px-3.5 py-1.5 text-[13px] font-bold transition-colors whitespace-nowrap ${
-                          active
-                            ? 'text-zinc-900 dark:text-white'
-                            : playable
-                            ? 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
-                            : 'cursor-not-allowed text-zinc-300 dark:text-zinc-600'
-                        }`}
-                      >
-                        {active && (
-                          <motion.div
-                            layoutId="lol-game-num-tab"
-                            transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-                            className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
-                          />
-                        )}
-                        <span className="relative z-10">第 {g.number} 局</span>
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="relative mt-3 flex flex-col gap-2 sm:mt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5">
+                {(detail?.gamesNav?.length ?? 0) > 0 && (
+                  <div className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto rounded-2xl bg-zinc-100 p-1 sm:w-auto dark:bg-zinc-800">
+                    {(detail?.gamesNav ?? []).map((g) => {
+                      const playable = g.state === 'completed' || g.state === 'inProgress';
+                      const active = currentGameNum === g.number;
+                      return (
+                        <button
+                          key={g.gameId}
+                          type="button"
+                          disabled={!playable}
+                          onClick={() => onSelectGameNum(g.number)}
+                          className={`relative flex-1 rounded-xl px-2.5 py-1 text-center text-xs font-bold whitespace-nowrap transition-colors sm:flex-none sm:px-3.5 sm:py-1.5 sm:text-[13px] ${
+                            active
+                              ? 'text-zinc-900 dark:text-white'
+                              : playable
+                              ? 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
+                              : 'cursor-not-allowed text-zinc-300 dark:text-zinc-600'
+                          }`}
+                        >
+                          {active && (
+                            <motion.div
+                              layoutId="lol-game-num-tab"
+                              transition={{ type: 'spring', stiffness: 520, damping: 36 }}
+                              className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
+                            />
+                          )}
+                          <span className="relative z-10">第 {g.number} 局</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
-                <div className="inline-flex rounded-2xl bg-zinc-100 p-1 dark:bg-zinc-800">
+                <div className="grid w-full grid-cols-2 rounded-2xl bg-zinc-100 p-1 sm:inline-flex sm:w-auto dark:bg-zinc-800">
                   {[
                     { id: 'lanes' as const, label: '分路对位 & 出装', icon: Swords },
                     { id: 'gold' as const, label: '经济走势 & 资源', icon: Activity },
@@ -558,7 +604,7 @@ export function LolDetailSheet({
                         key={item.id}
                         type="button"
                         onClick={() => setTab(item.id)}
-                        className={`relative flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[13px] font-bold transition-colors ${
+                        className={`relative flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors sm:px-3.5 sm:py-1.5 sm:text-[13px] ${
                           active
                             ? 'text-zinc-900 dark:text-white'
                             : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -571,7 +617,7 @@ export function LolDetailSheet({
                             className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
                           />
                         )}
-                        <Icon className="relative z-10 h-4 w-4" />
+                        <Icon className="relative z-10 h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                         <span className="relative z-10">{item.label}</span>
                       </button>
                     );
@@ -581,7 +627,7 @@ export function LolDetailSheet({
             </div>
 
             {/* Body */}
-            <div className="flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 md:p-6">
               {loading && !activeGame ? (
                 <div className="space-y-3 py-4">
                   {Array.from({ length: 5 }).map((_, i) => (
@@ -598,30 +644,30 @@ export function LolDetailSheet({
                   该小局尚未开始或暂无官方实时帧数据
                 </div>
               ) : (
-                <div className="space-y-4">
+                <div className="space-y-3.5 sm:space-y-4">
                   {/* Blue vs Red Game Header Strip */}
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl bg-zinc-100/85 px-4 py-3 text-[13px] tabular-nums dark:bg-zinc-800/75">
-                    <div className="flex items-center gap-3">
-                      <span className="rounded-lg bg-sky-500/15 px-2.5 py-1 text-xs font-extrabold text-sky-700 dark:text-sky-300">
+                  <div className="space-y-2 rounded-2xl bg-zinc-100/85 px-3.5 py-2.5 text-xs tabular-nums sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5 sm:space-y-0 sm:px-4 sm:py-3 sm:text-[13px] dark:bg-zinc-800/75">
+                    <div className="flex items-center justify-between gap-2 sm:justify-start sm:gap-3">
+                      <span className="rounded-lg bg-sky-500/15 px-2 py-0.5 text-xs font-extrabold whitespace-nowrap text-sky-700 sm:px-2.5 sm:py-1 dark:text-sky-300">
                         蓝色方 · {activeGame.blueTeam.code}
                       </span>
-                      <span className="font-extrabold text-zinc-800 dark:text-zinc-100">
+                      <span className="font-extrabold whitespace-nowrap text-zinc-800 dark:text-zinc-100">
                         {activeGame.blueTeam.totalKills} 击杀 ·{' '}
                         {formatGoldK(activeGame.blueTeam.totalGold)}
                       </span>
                     </div>
 
-                    <div className="text-xs font-bold text-zinc-500 dark:text-zinc-400">
+                    <div className="border-y border-zinc-200/70 py-1 text-center text-[11px] font-bold text-zinc-500 sm:border-y-0 sm:py-0 sm:text-xs dark:border-zinc-700/70 dark:text-zinc-400">
                       游戏时长 {activeGame.durationText}
                       {activeGame.patchVersion ? ` · 版本 v${activeGame.patchVersion}` : ''}
                     </div>
 
-                    <div className="flex items-center gap-3">
-                      <span className="font-extrabold text-zinc-800 dark:text-zinc-100">
+                    <div className="flex items-center justify-between gap-2 sm:justify-end sm:gap-3">
+                      <span className="font-extrabold whitespace-nowrap text-zinc-800 dark:text-zinc-100">
                         {formatGoldK(activeGame.redTeam.totalGold)} ·{' '}
                         {activeGame.redTeam.totalKills} 击杀
                       </span>
-                      <span className="rounded-lg bg-rose-500/15 px-2.5 py-1 text-xs font-extrabold text-rose-700 dark:text-rose-300">
+                      <span className="rounded-lg bg-rose-500/15 px-2 py-0.5 text-xs font-extrabold whitespace-nowrap text-rose-700 sm:px-2.5 sm:py-1 dark:text-rose-300">
                         红色方 · {activeGame.redTeam.code}
                       </span>
                     </div>
@@ -644,16 +690,16 @@ export function LolDetailSheet({
                       />
 
                       <div className="space-y-3.5 rounded-2xl border border-zinc-200/80 bg-white p-4.5 dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5 text-[13px] font-extrabold text-zinc-500 dark:border-zinc-800">
+                        <div className="flex items-center justify-between gap-2 border-b border-zinc-100 pb-2.5 text-xs font-extrabold whitespace-nowrap text-zinc-500 sm:text-[13px] dark:border-zinc-800">
                           <span className="text-sky-600 dark:text-sky-400">
-                            {activeGame.blueTeam.code}（蓝色方）
+                            {activeGame.blueTeam.code}（蓝方）
                           </span>
-                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-500 dark:text-zinc-400">
-                            <Shield className="h-4 w-4" />
-                            峡谷资源控制对比
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-zinc-500 sm:gap-1.5 dark:text-zinc-400">
+                            <Shield className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                            资源控制对比
                           </span>
                           <span className="text-rose-600 dark:text-rose-400">
-                            {activeGame.redTeam.code}（红色方）
+                            {activeGame.redTeam.code}（红方）
                           </span>
                         </div>
 

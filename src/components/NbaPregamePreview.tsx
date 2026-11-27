@@ -732,15 +732,21 @@ export function NbaPregamePreview({
       {/* 6. Season Per-Game Team Stats Comparison */}
       {showFormAndSeries && preview.seasonStats.length > 0 && (
         <section className="space-y-3.5 rounded-2xl border border-zinc-200/80 bg-white p-4.5 dark:border-zinc-800 dark:bg-zinc-900/90">
-          <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5 text-[13px] dark:border-zinc-800">
-            <span className="font-extrabold text-zinc-800 dark:text-zinc-100">
+          <div className="flex items-center justify-between gap-2 border-b border-zinc-100 pb-2.5 text-xs sm:text-[13px] dark:border-zinc-800">
+            <span className="truncate font-extrabold text-zinc-800 sm:hidden dark:text-zinc-100">
+              {game.away.nameCn}
+            </span>
+            <span className="hidden font-extrabold text-zinc-800 sm:inline dark:text-zinc-100">
               {game.away.fullNameCn}
             </span>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-500">
-              <Activity className="h-4 w-4 text-emerald-500" />
+            <div className="flex shrink-0 items-center gap-1 text-xs font-bold whitespace-nowrap text-zinc-500 sm:gap-1.5">
+              <Activity className="h-3.5 w-3.5 text-emerald-500 sm:h-4 sm:w-4" />
               <span>赛季场均实力对比</span>
             </div>
-            <span className="font-extrabold text-zinc-800 dark:text-zinc-100">
+            <span className="truncate font-extrabold text-zinc-800 sm:hidden dark:text-zinc-100">
+              {game.home.nameCn}
+            </span>
+            <span className="hidden font-extrabold text-zinc-800 sm:inline dark:text-zinc-100">
               {game.home.fullNameCn}
             </span>
           </div>

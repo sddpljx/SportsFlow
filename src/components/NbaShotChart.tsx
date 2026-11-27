@@ -123,7 +123,7 @@ export function NbaShotChart({
                   setSelectedPlayerId('all');
                   setActiveShotId(null);
                 }}
-                className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`relative flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors sm:px-3 sm:py-1.5 ${
                   active
                     ? 'text-zinc-900 dark:text-white'
                     : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -139,7 +139,7 @@ export function NbaShotChart({
                 <img
                   src={t.logo}
                   alt={t.nameCn}
-                  className="relative z-10 h-4 w-4 object-contain"
+                  className="relative z-10 h-4 w-4 shrink-0 object-contain"
                 />
                 <span className="relative z-10">{t.nameCn}</span>
               </button>
@@ -147,24 +147,24 @@ export function NbaShotChart({
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => setOnlyClutch((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold whitespace-nowrap transition sm:gap-1.5 sm:px-3 sm:py-1.5 ${
               onlyClutch
                 ? 'border-amber-400/60 bg-amber-500/15 text-amber-700 dark:border-amber-400/40 dark:text-amber-300'
                 : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-800/90 dark:text-zinc-300'
             }`}
           >
-            <Flame className="h-3.5 w-3.5 text-amber-500" />
+            <Flame className="h-3.5 w-3.5 shrink-0 text-amber-500" />
             <span>末节关键时刻</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowHeatZones((v) => !v)}
-            className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+            className={`rounded-full border px-2.5 py-1 text-xs font-bold whitespace-nowrap transition sm:px-3 sm:py-1.5 ${
               showHeatZones
                 ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-300'
                 : 'border-zinc-200 bg-white text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800/90 dark:text-zinc-400'
@@ -419,26 +419,26 @@ export function NbaShotChart({
       </div>
 
       {/* 3-Zone Shooting Breakdown Cards */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {[
-          { label: '内线 / 篮下', stat: paintStat, avgLabel: '联盟均值 ~56%' },
-          { label: '中距离跳投', stat: midStat, avgLabel: '联盟均值 ~42%' },
-          { label: '三分线外', stat: threeStat, avgLabel: '联盟均值 ~36%' },
+          { label: '内线 / 篮下', stat: paintStat, avgLabel: '均值 ~56%' },
+          { label: '中距离跳投', stat: midStat, avgLabel: '均值 ~42%' },
+          { label: '三分线外', stat: threeStat, avgLabel: '均值 ~36%' },
         ].map((z) => (
           <div
             key={z.label}
-            className="rounded-2xl border border-zinc-200/80 bg-white p-3.5 text-center dark:border-zinc-800 dark:bg-zinc-900"
+            className="rounded-2xl border border-zinc-200/80 bg-white p-2.5 text-center sm:p-3.5 dark:border-zinc-800 dark:bg-zinc-900"
           >
-            <div className="text-xs font-bold text-zinc-600 dark:text-zinc-300">
+            <div className="text-[11px] font-bold whitespace-nowrap text-zinc-600 sm:text-xs dark:text-zinc-300">
               {z.label}
             </div>
-            <div className="score-display mt-1 text-xl font-black tabular-nums text-zinc-950 dark:text-white">
+            <div className="score-display mt-1 text-lg font-black tabular-nums text-zinc-950 sm:text-xl dark:text-white">
               {z.stat.pct !== null ? `${z.stat.pct.toFixed(1)}%` : '—'}
             </div>
-            <div className="mt-0.5 text-xs font-semibold tabular-nums text-zinc-600 dark:text-zinc-300">
+            <div className="mt-0.5 text-[11px] font-semibold whitespace-nowrap tabular-nums text-zinc-600 sm:text-xs dark:text-zinc-300">
               {z.stat.made}/{z.stat.att} 命中
             </div>
-            <div className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
+            <div className="mt-0.5 text-[11px] whitespace-nowrap text-zinc-400 sm:mt-1 sm:text-xs dark:text-zinc-500">
               {z.avgLabel}
             </div>
           </div>

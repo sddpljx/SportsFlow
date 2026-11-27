@@ -201,16 +201,16 @@ export function NbaQuadrantChart({
   return (
     <div className="space-y-3.5">
       <div className="overflow-hidden rounded-3xl border border-zinc-200/85 bg-white p-4 shadow-2xs sm:p-5 dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[13px]">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-1.5 text-[13px] sm:gap-2">
           <div>
             <span className="font-extrabold text-zinc-900 dark:text-white">
               球队场均攻防象限图
             </span>
-            <span className="ml-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            <span className="mt-0.5 block text-xs font-medium text-zinc-500 sm:mt-0 sm:ml-2 sm:inline dark:text-zinc-400">
               越靠右进攻越猛 · 越靠上失分越少（防守越强）
             </span>
           </div>
-          <span className="text-xs font-semibold tabular-nums text-zinc-500 dark:text-zinc-400">
+          <span className="text-xs font-semibold whitespace-nowrap tabular-nums text-zinc-500 dark:text-zinc-400">
             联盟基准：{avgPpg.toFixed(1)} 得 / {avgOppPpg.toFixed(1)} 失
           </span>
         </div>
@@ -470,35 +470,46 @@ export function NbaQuadrantChart({
                   </button>
                 )}
               </div>
-              <div className="mt-1 text-[13px] font-medium tabular-nums text-zinc-500 dark:text-zinc-400">
-                战绩 {activeTeam.entry.wins}胜 {activeTeam.entry.losses}负 (
-                {activeTeam.entry.winPct}) · 近10场 {activeTeam.entry.last10} ·{' '}
-                {activeTeam.entry.streak}
+              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-medium tabular-nums text-zinc-500 sm:text-[13px] dark:text-zinc-400">
+                <span className="whitespace-nowrap">
+                  战绩 {activeTeam.entry.wins}胜 {activeTeam.entry.losses}负 (
+                  {activeTeam.entry.winPct})
+                </span>
+                <span>·</span>
+                <span className="whitespace-nowrap">近10场 {activeTeam.entry.last10}</span>
+                {activeTeam.entry.streak && (
+                  <>
+                    <span>·</span>
+                    <span className="whitespace-nowrap">{activeTeam.entry.streak}</span>
+                  </>
+                )}
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-5 text-right tabular-nums">
+          <div className="grid w-full grid-cols-3 gap-2 border-t border-zinc-100 pt-3 text-center tabular-nums sm:w-auto sm:gap-5 sm:border-t-0 sm:pt-0 sm:text-right dark:border-zinc-800">
             <div>
-              <div className="text-xs font-medium text-zinc-400">
-                场均得分 (联盟#{activeTeam.offRank})
+              <div className="text-[11px] font-medium whitespace-nowrap text-zinc-400 sm:text-xs">
+                场均得分 (#{activeTeam.offRank})
               </div>
-              <div className="score-display mt-0.5 text-lg font-black text-zinc-900 dark:text-white">
+              <div className="score-display mt-0.5 text-base font-black text-zinc-900 sm:text-lg dark:text-white">
                 {activeTeam.entry.ppg}
               </div>
             </div>
             <div>
-              <div className="text-xs font-medium text-zinc-400">
-                场均失分 (联盟#{activeTeam.defRank})
+              <div className="text-[11px] font-medium whitespace-nowrap text-zinc-400 sm:text-xs">
+                场均失分 (#{activeTeam.defRank})
               </div>
-              <div className="score-display mt-0.5 text-lg font-black text-zinc-900 dark:text-white">
+              <div className="score-display mt-0.5 text-base font-black text-zinc-900 sm:text-lg dark:text-white">
                 {activeTeam.entry.oppPpg}
               </div>
             </div>
             <div>
-              <div className="text-xs font-medium text-zinc-400">场均净胜分</div>
+              <div className="text-[11px] font-medium whitespace-nowrap text-zinc-400 sm:text-xs">
+                场均净胜分
+              </div>
               <div
-                className={`score-display mt-0.5 text-lg font-black ${
+                className={`score-display mt-0.5 text-base font-black sm:text-lg ${
                   activeTeam.entry.diffNum > 0
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : activeTeam.entry.diffNum < 0

@@ -39,8 +39,8 @@ function RadialGauge({
   const offset = circ * (1 - clamped / 100);
 
   return (
-    <div className="flex flex-col items-center rounded-2xl border border-zinc-200/80 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="relative flex h-16 w-16 items-center justify-center">
+    <div className="flex flex-col items-center rounded-2xl border border-zinc-200/80 bg-white p-2.5 sm:p-3 dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="relative flex h-14 w-14 items-center justify-center sm:h-16 sm:w-16">
         <svg viewBox="0 0 60 60" className="h-full w-full -rotate-90">
           <circle
             cx={30}
@@ -65,14 +65,14 @@ function RadialGauge({
             transition={{ duration: 0.6, ease: 'easeOut' }}
           />
         </svg>
-        <span className="score-display absolute text-[13px] font-black tabular-nums text-zinc-900 dark:text-white">
+        <span className="score-display absolute text-xs font-black tabular-nums text-zinc-900 sm:text-[13px] dark:text-white">
           {pct.toFixed(1)}%
         </span>
       </div>
-      <span className="mt-1.5 text-xs font-bold text-zinc-800 dark:text-zinc-100">
+      <span className="mt-1.5 text-[11px] font-bold whitespace-nowrap text-zinc-800 sm:text-xs dark:text-zinc-100">
         {label}
       </span>
-      <span className="mt-0.5 text-xs font-medium tabular-nums text-zinc-500 dark:text-zinc-400">
+      <span className="mt-0.5 text-[11px] font-medium whitespace-nowrap tabular-nums text-zinc-500 sm:text-xs dark:text-zinc-400">
         {sub}
       </span>
     </div>
@@ -380,7 +380,7 @@ export function PlayerTrendSheet({ seed, onClose }: PlayerTrendSheetProps) {
             className="relative z-10 flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-zinc-200/80 bg-white shadow-2xl md:max-w-xl md:rounded-3xl dark:border-zinc-800 dark:bg-zinc-900"
           >
             {/* Header Card */}
-            <div className="relative overflow-hidden border-b border-zinc-100 px-5 pt-4.5 pb-4.5 dark:border-zinc-800">
+            <div className="relative shrink-0 overflow-x-clip border-b border-zinc-100 px-4 pt-3.5 pb-3.5 sm:px-5 sm:pt-4.5 sm:pb-4.5 dark:border-zinc-800">
               <div
                 className="pointer-events-none absolute inset-x-0 top-0 h-28 opacity-[0.1] dark:opacity-[0.17]"
                 style={{
@@ -392,14 +392,14 @@ export function PlayerTrendSheet({ seed, onClose }: PlayerTrendSheetProps) {
                 type="button"
                 onClick={onClose}
                 aria-label="关闭球员卡"
-                className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
+                className="absolute top-3 right-3.5 flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 sm:top-4 sm:right-4 sm:h-9 sm:w-9 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
 
-              <div className="relative flex items-center gap-4 pr-8">
+              <div className="relative flex items-center gap-3 pr-8 sm:gap-4">
                 <div
-                  className="h-16 w-16 shrink-0 overflow-hidden rounded-2xl border-2 bg-zinc-100 dark:bg-zinc-800"
+                  className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border-2 bg-zinc-100 sm:h-16 sm:w-16 dark:bg-zinc-800"
                   style={{ borderColor: accentColor }}
                 >
                   {headshot ? (
@@ -416,14 +416,14 @@ export function PlayerTrendSheet({ seed, onClose }: PlayerTrendSheetProps) {
                 </div>
 
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="truncate text-xl font-black tracking-tight text-zinc-900 dark:text-white">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <h3 className="truncate text-lg font-black tracking-tight text-zinc-900 sm:text-xl dark:text-white">
                       {nameCn}
                     </h3>
                     <JerseyBadge jersey={jersey} size="md" />
                     <NbaPositionBadge position={position} size="md" />
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] text-zinc-500 dark:text-zinc-400">
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 sm:text-[13px] dark:text-zinc-400">
                     {teamNameCn && (
                       <span className="font-bold text-zinc-700 dark:text-zinc-200">
                         {teamNameCn}
@@ -438,7 +438,7 @@ export function PlayerTrendSheet({ seed, onClose }: PlayerTrendSheetProps) {
 
               {/* Season Averages 4-Cell Strip */}
               {data && (
-                <div className="mt-4 grid grid-cols-4 gap-2.5 text-center tabular-nums">
+                <div className="mt-3 grid grid-cols-4 gap-1.5 text-center tabular-nums sm:mt-4 sm:gap-2.5">
                   {[
                     { label: '场均得分', val: data.averages.pts.toFixed(1), accent: false },
                     { label: '场均篮板', val: data.averages.reb.toFixed(1), accent: false },
@@ -451,13 +451,13 @@ export function PlayerTrendSheet({ seed, onClose }: PlayerTrendSheetProps) {
                   ].map((item) => (
                     <div
                       key={item.label}
-                      className="rounded-2xl border border-zinc-200/70 bg-zinc-50/90 px-2 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/65"
+                      className="rounded-2xl border border-zinc-200/70 bg-zinc-50/90 px-1.5 py-2 sm:px-2 sm:py-2.5 dark:border-zinc-800 dark:bg-zinc-800/65"
                     >
-                      <div className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                      <div className="text-[11px] font-semibold whitespace-nowrap text-zinc-500 sm:text-xs dark:text-zinc-400">
                         {item.label}
                       </div>
                       <div
-                        className={`score-display mt-0.5 text-lg font-black sm:text-xl ${
+                        className={`score-display mt-0.5 text-base font-black sm:text-xl ${
                           item.accent
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : 'text-zinc-950 dark:text-white'
@@ -472,7 +472,7 @@ export function PlayerTrendSheet({ seed, onClose }: PlayerTrendSheetProps) {
             </div>
 
             {/* Body */}
-            <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 md:p-5">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 md:p-5">
               {loading && !data ? (
                 <div className="space-y-3 py-4">
                   <div className="h-44 animate-pulse rounded-2xl bg-zinc-100 dark:bg-zinc-800/70" />

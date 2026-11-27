@@ -50,7 +50,7 @@ function ConferenceTable({
       <table className="w-full border-collapse text-[13px] sm:text-sm">
         <thead>
           <tr className="border-b border-zinc-200/80 bg-zinc-50/90 text-xs font-bold text-zinc-500 dark:border-zinc-800 dark:bg-zinc-800/60 dark:text-zinc-400">
-            <th className="sticky left-0 z-10 min-w-[180px] bg-zinc-50 px-4 py-3 text-left sm:min-w-[210px] dark:bg-zinc-800/95">
+            <th className="sticky left-0 z-10 min-w-[148px] bg-zinc-50 px-3 py-2.5 text-left whitespace-nowrap sm:min-w-[210px] sm:px-4 sm:py-3 dark:bg-zinc-800/95">
               排名 / 球队
             </th>
             <th className="px-3 py-3 text-right whitespace-nowrap">胜 - 负</th>
@@ -124,13 +124,13 @@ function ConferenceTable({
                   }`}
                 >
                   <td
-                    className={`sticky left-0 z-10 px-4 py-3.5 ${
+                    className={`sticky left-0 z-10 px-3 py-3 sm:px-4 sm:py-3.5 ${
                       fav
                         ? 'bg-amber-50/95 group-hover:bg-amber-50 dark:bg-zinc-900'
                         : 'bg-white group-hover:bg-zinc-50 dark:bg-zinc-900 dark:group-hover:bg-zinc-800/65'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2 sm:gap-2.5">
                       <span
                         className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold tabular-nums ${
                           row.seed <= 3
@@ -325,13 +325,13 @@ export function StandingsView({
       className="space-y-4"
     >
       {/* Top Controls: View Mode + Conference / Scope Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
           {/* View Mode Switcher */}
           <div className="inline-flex rounded-2xl bg-zinc-200/70 p-1 dark:bg-zinc-800/90">
             {[
-              { id: 'table' as const, label: '积分榜单', icon: ListOrdered },
-              { id: 'quadrant' as const, label: '攻防象限图', icon: Compass },
+              { id: 'table' as const, label: '积分榜单', shortLabel: '榜单', icon: ListOrdered },
+              { id: 'quadrant' as const, label: '攻防象限图', shortLabel: '攻防象限', icon: Compass },
             ].map((item) => {
               const Icon = item.icon;
               const active = mode === item.id;
@@ -340,7 +340,7 @@ export function StandingsView({
                   key={item.id}
                   type="button"
                   onClick={() => setMode(item.id)}
-                  className={`relative flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[13px] font-bold transition-colors ${
+                  className={`relative flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3.5 sm:text-[13px] ${
                     active
                       ? 'text-zinc-900 dark:text-white'
                       : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -353,8 +353,9 @@ export function StandingsView({
                       className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
                     />
                   )}
-                  <Icon className="relative z-10 h-4 w-4" />
-                  <span className="relative z-10">{item.label}</span>
+                  <Icon className="relative z-10 h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                  <span className="relative z-10 sm:hidden">{item.shortLabel}</span>
+                  <span className="relative z-10 hidden sm:inline">{item.label}</span>
                 </button>
               );
             })}
@@ -364,8 +365,8 @@ export function StandingsView({
           {mode === 'table' ? (
             <div className="inline-flex rounded-2xl bg-zinc-200/70 p-1 dark:bg-zinc-800/90">
               {[
-                { id: 'west' as const, label: '西部联盟' },
-                { id: 'east' as const, label: '东部联盟' },
+                { id: 'west' as const, label: '西部联盟', shortLabel: '西部' },
+                { id: 'east' as const, label: '东部联盟', shortLabel: '东部' },
               ].map((item) => {
                 const active = conf === item.id;
                 return (
@@ -373,7 +374,7 @@ export function StandingsView({
                     key={item.id}
                     type="button"
                     onClick={() => setConf(item.id)}
-                    className={`relative rounded-xl px-4 py-1.5 text-[13px] font-bold transition-colors ${
+                    className={`relative rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors sm:px-4 sm:text-[13px] ${
                       active
                         ? 'text-zinc-900 dark:text-white'
                         : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -386,7 +387,8 @@ export function StandingsView({
                         className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
                       />
                     )}
-                    <span className="relative z-10">{item.label}</span>
+                    <span className="relative z-10 sm:hidden">{item.shortLabel}</span>
+                    <span className="relative z-10 hidden sm:inline">{item.label}</span>
                   </button>
                 );
               })}
@@ -394,9 +396,9 @@ export function StandingsView({
           ) : (
             <div className="inline-flex rounded-2xl bg-zinc-200/70 p-1 dark:bg-zinc-800/90">
               {[
-                { id: 'all' as const, label: '全联盟 30 队' },
-                { id: 'west' as const, label: '仅看西部' },
-                { id: 'east' as const, label: '仅看东部' },
+                { id: 'all' as const, label: '全联盟 30 队', shortLabel: '全联盟' },
+                { id: 'west' as const, label: '仅看西部', shortLabel: '西部' },
+                { id: 'east' as const, label: '仅看东部', shortLabel: '东部' },
               ].map((item) => {
                 const active = quadScope === item.id;
                 return (
@@ -404,7 +406,7 @@ export function StandingsView({
                     key={item.id}
                     type="button"
                     onClick={() => setQuadScope(item.id)}
-                    className={`relative rounded-xl px-3.5 py-1.5 text-[13px] font-bold transition-colors ${
+                    className={`relative rounded-xl px-2.5 py-1.5 text-xs font-bold whitespace-nowrap transition-colors sm:px-3.5 sm:text-[13px] ${
                       active
                         ? 'text-zinc-900 dark:text-white'
                         : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -417,7 +419,8 @@ export function StandingsView({
                         className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
                       />
                     )}
-                    <span className="relative z-10">{item.label}</span>
+                    <span className="relative z-10 sm:hidden">{item.shortLabel}</span>
+                    <span className="relative z-10 hidden sm:inline">{item.label}</span>
                   </button>
                 );
               })}

@@ -433,6 +433,8 @@ export function NbaPlayerRadar({
             })}
 
             <motion.polygon
+              initial={false}
+              points={polygonPoints(leftM.axes)}
               animate={{ points: polygonPoints(leftM.axes) }}
               transition={{ type: 'spring', stiffness: 320, damping: 30 }}
               fill={leftColor}
@@ -443,6 +445,8 @@ export function NbaPlayerRadar({
             />
 
             <motion.polygon
+              initial={false}
+              points={polygonPoints(rightM.axes)}
               animate={{ points: polygonPoints(rightM.axes) }}
               transition={{ type: 'spring', stiffness: 320, damping: 30 }}
               fill={rightColor}

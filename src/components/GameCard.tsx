@@ -314,7 +314,7 @@ export function GameCard({
           onSelect(game);
         }
       }}
-      className={`group relative flex flex-col justify-between cursor-pointer overflow-hidden rounded-3xl border bg-white p-5 transition-all select-none hover:shadow-lg dark:bg-zinc-900/95 ${
+      className={`group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border bg-white p-4 transition-all select-none hover:shadow-lg sm:rounded-3xl sm:p-5 dark:bg-zinc-900/95 ${
         isLive
           ? 'border-emerald-500/40 shadow-sm shadow-emerald-500/8 dark:border-emerald-500/35'
           : hasFav
@@ -332,11 +332,11 @@ export function GameCard({
 
       <div>
         {/* Header row: Status badge + Excitement badge + Replay CTA */}
-        <div className="relative mb-3 flex items-center justify-between gap-2">
+        <div className="relative mb-2.5 flex items-center justify-between gap-2 sm:mb-3">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {isLive ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-3 py-1 text-xs font-bold text-emerald-700 tabular-nums dark:bg-emerald-400/16 dark:text-emerald-300">
-                <span className="relative flex h-2 w-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap text-emerald-700 tabular-nums sm:px-3 sm:py-1 dark:bg-emerald-400/16 dark:text-emerald-300">
+                <span className="relative flex h-2 w-2 shrink-0">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                 </span>
@@ -344,7 +344,7 @@ export function GameCard({
               </span>
             ) : (
               <span
-                className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap tabular-nums sm:py-1 ${
                   isPost
                     ? 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
                     : 'bg-blue-500/10 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300'
@@ -357,20 +357,20 @@ export function GameCard({
             {game.excitement && <ExcitementBadge excitement={game.excitement} />}
 
             {countdownLabel && (
-              <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-500 tabular-nums dark:bg-zinc-800 dark:text-zinc-400">
+              <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-zinc-500 tabular-nums dark:bg-zinc-800 dark:text-zinc-400">
                 {countdownLabel}
               </span>
             )}
 
             {game.isSimulated && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                <Zap className="h-3 w-3" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-amber-700 dark:text-amber-300">
+                <Zap className="h-3 w-3 shrink-0" />
                 演练流
               </span>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             {(isPost || isLive) && onOpenReplay && (
               <button
                 type="button"
@@ -378,7 +378,7 @@ export function GameCard({
                   e.stopPropagation();
                   onOpenReplay(game);
                 }}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold transition active:scale-95 ${
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap transition active:scale-95 sm:py-1 ${
                   isLive
                     ? 'bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:bg-emerald-400/15 dark:text-emerald-300'
                     : 'bg-amber-500/12 text-amber-700 hover:bg-amber-500/22 dark:bg-amber-400/15 dark:text-amber-300'
@@ -386,21 +386,23 @@ export function GameCard({
               >
                 {isLive ? (
                   <>
-                    <Radio className="h-3 w-3" />
+                    <Radio className="h-3 w-3 shrink-0" />
                     <span>{spoilerMasked ? '无剧透直播' : '文字直播'}</span>
                   </>
                 ) : (
                   <>
-                    <Play className="h-3 w-3 fill-current" />
+                    <Play className="h-3 w-3 shrink-0 fill-current" />
                     <span>{spoilerMasked ? '0:0 回放' : '实况回放'}</span>
                   </>
                 )}
               </button>
             )}
 
-            <div className="flex items-center gap-0.5 text-xs font-semibold text-zinc-400 transition-colors group-hover:text-zinc-800 dark:text-zinc-500 dark:group-hover:text-zinc-200">
-              <span>{isPre ? '前瞻' : spoilerMasked ? '沉浸' : '统计'}</span>
-              <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            <div className="flex items-center gap-0.5 text-xs font-semibold whitespace-nowrap text-zinc-400 transition-colors group-hover:text-zinc-800 dark:text-zinc-500 dark:group-hover:text-zinc-200">
+              <span className={(isPost || isLive) && onOpenReplay ? 'hidden sm:inline' : ''}>
+                {isPre ? '前瞻' : spoilerMasked ? '沉浸' : '统计'}
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
             </div>
           </div>
         </div>
@@ -528,15 +530,15 @@ export function GameCard({
           <div className="space-y-2.5">
             {/* Quarter Splits Pill Grid */}
             <div className="flex items-center justify-between gap-2">
-              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto sm:gap-1.5">
                 {game.away.linescores.map((qAway, i) => {
                   const qHome = game.home.linescores[i] ?? 0;
                   return (
                     <div
                       key={i}
-                      className="flex shrink-0 items-center gap-1 rounded-lg bg-zinc-50 px-2 py-1 text-xs tabular-nums ring-1 ring-inset ring-zinc-200/65 dark:bg-zinc-800/65 dark:ring-zinc-700/60"
+                      className="flex shrink-0 items-center gap-1 rounded-lg bg-zinc-50 px-1.5 py-0.5 text-[11px] whitespace-nowrap tabular-nums ring-1 ring-inset ring-zinc-200/65 sm:px-2 sm:py-1 sm:text-xs dark:bg-zinc-800/65 dark:ring-zinc-700/60"
                     >
-                      <span className="text-[11px] font-bold text-zinc-400 dark:text-zinc-500">
+                      <span className="text-[10.5px] font-bold text-zinc-400 sm:text-[11px] dark:text-zinc-500">
                         {i < 4 ? `Q${i + 1}` : `OT${i > 4 ? i - 3 : ''}`}
                       </span>
                       <span className="font-semibold text-zinc-700 dark:text-zinc-200">

@@ -436,24 +436,24 @@ export function App() {
       : rawLolMatches.length;
 
   return (
-    <div className="min-h-screen bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="min-h-screen overflow-x-clip bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
       {/* Sticky Minimalist Glass Header */}
-      <header className="sticky top-0 z-30 border-b border-zinc-200/75 bg-zinc-50/88 backdrop-blur-xl dark:border-zinc-800/80 dark:bg-zinc-950/88">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
+      <header className="sticky top-0 z-30 w-full overflow-x-clip border-b border-zinc-200/75 bg-zinc-50/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl dark:border-zinc-800/80 dark:bg-zinc-950/90">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 px-3 py-2 sm:gap-2 sm:px-6 sm:py-3">
           {/* Brand + NBA / LOL Sport Switcher */}
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-900 text-xs font-black tracking-tighter text-white shadow-2xs dark:bg-white dark:text-zinc-950">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-[11px] font-black tracking-tighter text-white shadow-2xs sm:h-8 sm:w-8 sm:rounded-xl sm:text-xs dark:bg-white dark:text-zinc-950">
                 NF
               </div>
-              <span className="hidden text-[15px] font-extrabold tracking-tight sm:inline">
+              <span className="hidden text-[15px] font-extrabold tracking-tight md:inline">
                 Newsflow
               </span>
             </div>
 
-            <div className="h-4 w-px bg-zinc-200 dark:bg-zinc-800" />
+            <div className="hidden h-4 w-px bg-zinc-200 sm:block dark:bg-zinc-800" />
 
-            <div className="inline-flex rounded-full bg-zinc-200/75 p-0.5 dark:bg-zinc-800/90">
+            <div className="inline-flex shrink-0 rounded-full bg-zinc-200/75 p-0.5 dark:bg-zinc-800/90">
               {(
                 [
                   { id: 'nba', label: 'NBA' },
@@ -466,7 +466,7 @@ export function App() {
                     key={item.id}
                     type="button"
                     onClick={() => setSport(item.id)}
-                    className={`relative rounded-full px-3.5 py-1 text-[13px] font-extrabold transition-colors ${
+                    className={`relative rounded-full px-2.5 py-1 text-xs font-extrabold whitespace-nowrap transition-colors sm:px-3.5 sm:text-[13px] ${
                       active
                         ? 'text-white dark:text-zinc-950'
                         : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -487,8 +487,8 @@ export function App() {
           </div>
 
           {/* Right Controls: View Tabs + No-Spoiler + Account + Theme */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <div className="inline-flex rounded-xl bg-zinc-200/70 p-0.5 dark:bg-zinc-800/90">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <div className="inline-flex shrink-0 rounded-xl bg-zinc-200/70 p-0.5 dark:bg-zinc-800/90">
               {[
                 { id: 'scores' as const, label: '赛程', icon: CalendarDays },
                 { id: 'standings' as const, label: '排名', icon: Trophy },
@@ -500,7 +500,7 @@ export function App() {
                     key={item.id}
                     type="button"
                     onClick={() => setView(item.id)}
-                    className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-bold transition-colors sm:px-3.5 ${
+                    className={`relative flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors sm:px-3.5 sm:py-1.5 sm:text-[13px] ${
                       active
                         ? 'text-zinc-900 dark:text-white'
                         : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -513,7 +513,7 @@ export function App() {
                         className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
                       />
                     )}
-                    <Icon className="relative z-10 h-4 w-4" />
+                    <Icon className="relative z-10 hidden h-4 w-4 sm:block" />
                     <span className="relative z-10">{item.label}</span>
                   </button>
                 );
@@ -524,21 +524,22 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setNoSpoiler((v) => !v)}
+                aria-label={noSpoiler ? '关闭防剧透模式' : '开启防剧透模式'}
                 title={
                   noSpoiler
                     ? '防剧透模式已开启：隐藏比分与胜负，点击从 0:0 看实况回放'
                     : '开启防剧透模式：隐藏完赛/直播比分，安心补看实况回放'
                 }
-                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition active:scale-95 ${
+                className={`flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-bold whitespace-nowrap transition active:scale-95 sm:h-auto sm:w-auto sm:px-3 sm:py-1.5 ${
                   noSpoiler
                     ? 'border-violet-500/45 bg-violet-500/14 text-violet-700 dark:border-violet-400/40 dark:bg-violet-400/18 dark:text-violet-300'
                     : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-white'
                 }`}
               >
                 {noSpoiler ? (
-                  <EyeOff className="h-3.5 w-3.5 text-violet-600 dark:text-violet-300" />
+                  <EyeOff className="h-3.5 w-3.5 shrink-0 text-violet-600 dark:text-violet-300" />
                 ) : (
-                  <Eye className="h-3.5 w-3.5 text-zinc-400" />
+                  <Eye className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                 )}
                 <span className="hidden sm:inline">
                   {noSpoiler ? '防剧透开' : '防剧透'}
@@ -551,14 +552,14 @@ export function App() {
                 type="button"
                 onClick={() => setSimulate((s) => !s)}
                 title="调试模式：模拟实时比分推送"
-                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition active:scale-95 ${
+                className={`flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-bold whitespace-nowrap transition active:scale-95 md:h-auto md:w-auto md:px-3 md:py-1.5 ${
                   simulate
                     ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/40 dark:bg-emerald-400/15 dark:text-emerald-300'
                     : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'
                 }`}
               >
                 <Zap
-                  className={`h-3.5 w-3.5 ${
+                  className={`h-3.5 w-3.5 shrink-0 ${
                     simulate ? 'fill-emerald-500 text-emerald-500' : 'text-amber-500'
                   }`}
                 />
@@ -571,20 +572,21 @@ export function App() {
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
+              aria-label={user ? `${user.username} · 管理关注主队` : '登录 / 管理关注主队'}
               title={user ? `${user.username} · 管理关注主队` : '登录 / 管理关注主队'}
-              className={`relative flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition active:scale-95 ${
+              className={`relative flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-xs font-bold whitespace-nowrap transition active:scale-95 sm:h-auto sm:gap-1.5 sm:px-3 sm:py-1.5 ${
                 user
                   ? 'border-zinc-900/15 bg-zinc-900 text-white hover:bg-zinc-800 dark:border-white/20 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200'
                   : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-white'
               }`}
             >
-              <User className="h-3.5 w-3.5" />
-              <span className="max-w-24 truncate">
+              <User className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden max-w-24 truncate sm:inline">
                 {user ? user.username : '登录'}
               </span>
               {favorites.length > 0 && (
                 <span
-                  className={`inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1 text-[11px] font-extrabold tabular-nums ${
+                  className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-extrabold tabular-nums sm:h-4.5 sm:min-w-4.5 sm:text-[11px] ${
                     user
                       ? 'bg-amber-400 text-zinc-950'
                       : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
@@ -599,16 +601,16 @@ export function App() {
               type="button"
               onClick={() => setDark((d) => !d)}
               aria-label="切换深色模式"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200/80 bg-white text-zinc-600 transition hover:text-zinc-900 active:scale-95 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-white"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-200/80 bg-white text-zinc-600 transition hover:text-zinc-900 active:scale-95 sm:h-9 sm:w-9 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-white"
             >
-              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {dark ? <Sun className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <Moon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
             </button>
           </div>
         </div>
 
         {/* Sub-Strip: DateStrip for NBA, RegionStrip for LOL */}
         {view === 'scores' && (
-          <div className="mx-auto max-w-6xl border-t border-zinc-200/50 px-3 sm:px-6 dark:border-zinc-800/60">
+          <div className="mx-auto max-w-6xl border-t border-zinc-200/50 px-2.5 sm:px-6 dark:border-zinc-800/60">
             {sport === 'nba' ? (
               <DateStrip
                 selectedDate={selectedDate}
@@ -626,19 +628,21 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-7">
+      <main className="mx-auto max-w-6xl px-3.5 py-4 sm:px-6 sm:py-7">
         {view === 'scores' ? (
-          <div className="space-y-5">
+          <div className="space-y-4 sm:space-y-5">
             {/* Clean Match Summary + Favorites Filter Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 text-[13px] text-zinc-500 dark:text-zinc-400">
-              <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 sm:text-[13px] dark:text-zinc-400">
+              <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-2.5">
                 {liveMatchCount > 0 ? (
-                  <span className="inline-flex items-center gap-2 font-bold text-emerald-600 dark:text-emerald-400">
-                    <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />
-                    {liveMatchCount} 场进行中
-                    {isNbaUpcomingMode && nbaUpcoming && nbaUpcoming.totalUpcoming > 0
-                      ? ` · 接下来 ${nbaUpcoming.totalUpcoming} 场待开赛`
-                      : ''}
+                  <span className="inline-flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400">
+                    <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500 sm:h-2.5 sm:w-2.5" />
+                    <span>
+                      {liveMatchCount} 场进行中
+                      {isNbaUpcomingMode && nbaUpcoming && nbaUpcoming.totalUpcoming > 0
+                        ? ` · 接下来 ${nbaUpcoming.totalUpcoming} 场`
+                        : ''}
+                    </span>
                   </span>
                 ) : totalMatchCount > 0 ? (
                   <span className="font-medium tabular-nums">
@@ -661,7 +665,7 @@ export function App() {
                       onClick={() => {
                         void loadPreviousNbaMatchday();
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 transition hover:bg-amber-500/18 active:scale-95 dark:border-amber-400/30 dark:text-amber-300"
+                      className="hidden items-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/10 px-3 py-1 text-xs font-bold whitespace-nowrap text-amber-700 transition hover:bg-amber-500/18 active:scale-95 sm:inline-flex dark:border-amber-400/30 dark:text-amber-300"
                     >
                       <PlayCircle className="h-3.5 w-3.5 text-amber-500" />
                       <span>
@@ -681,26 +685,26 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setSelectedDate(null)}
-                    className="text-xs font-semibold text-zinc-500 underline-offset-2 transition hover:text-zinc-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100"
+                    className="text-xs font-semibold whitespace-nowrap text-zinc-500 underline-offset-2 transition hover:text-zinc-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100"
                   >
-                    ← 返回即将进行流
+                    ← 返回近期流
                   </button>
                 )}
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                 {activeFavCount > 0 && (
                   <button
                     type="button"
                     onClick={() => setOnlyFavorites((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition ${
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold whitespace-nowrap transition sm:gap-1.5 sm:px-3 ${
                       onlyFavorites
                         ? 'border-amber-400/60 bg-amber-400/15 text-amber-700 dark:border-amber-400/40 dark:text-amber-300'
                         : 'border-zinc-200 bg-white text-zinc-600 hover:border-amber-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'
                     }`}
                   >
                     <Star
-                      className={`h-3.5 w-3.5 ${
+                      className={`h-3.5 w-3.5 shrink-0 ${
                         onlyFavorites ? 'fill-amber-400 text-amber-500' : 'text-amber-400'
                       }`}
                     />
@@ -711,9 +715,9 @@ export function App() {
                 <button
                   type="button"
                   onClick={sport === 'nba' ? refreshNba : refreshLol}
-                  className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold text-zinc-500 transition hover:bg-zinc-200/60 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap text-zinc-500 transition hover:bg-zinc-200/60 hover:text-zinc-800 sm:gap-1.5 sm:px-2.5 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                 >
-                  <RefreshCw key={lastPulseAt} className="h-3.5 w-3.5" />
+                  <RefreshCw key={lastPulseAt} className="h-3.5 w-3.5 shrink-0" />
                   <span>刷新</span>
                 </button>
               </div>
@@ -752,6 +756,7 @@ export function App() {
                     loadingHistory={nbaHistoryLoading}
                     hasMoreHistory={nbaHasMoreHistory}
                     nextHintDate={nbaNextHistoryDate}
+                    recentCompletedCount={nbaUpcoming?.recentCompletedCount ?? 0}
                     onlyFavorites={onlyFavorites}
                     noSpoiler={noSpoiler}
                     rawUpcomingTotal={nbaUpcomingGrouped.rawTotal}

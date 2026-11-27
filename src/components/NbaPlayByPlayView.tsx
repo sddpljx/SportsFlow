@@ -293,11 +293,11 @@ function HighlightStageCard({
       exit={{ opacity: 0, scale: 0.97 }}
       transition={{ duration: 0.44, ease: 'easeOut' }}
       style={{
-        background: theme.gradientBg,
+        backgroundImage: theme.gradientBg,
         boxShadow: `0 12px 34px -10px ${theme.borderGlow}, inset 0 1px 0 0 rgba(255,255,255,0.16)`,
         borderColor: theme.borderGlow,
       }}
-      className="relative overflow-hidden rounded-2xl border p-3.5 text-white sm:p-4"
+      className="relative overflow-hidden rounded-2xl border bg-slate-950 p-3.5 text-white sm:p-4"
     >
       {/* Sweeping Anamorphic Light Beam */}
       <motion.div
@@ -430,8 +430,8 @@ function HighlightStageCard({
               {play.textCn}
             </p>
 
-            <div className="mt-1 flex items-center gap-2 text-xs tabular-nums text-zinc-300">
-              <span>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-zinc-300">
+              <span className="whitespace-nowrap">
                 实时比分：{game.away.nameCn}{' '}
                 <strong
                   className={
@@ -454,7 +454,7 @@ function HighlightStageCard({
                 <button
                   type="button"
                   onClick={onClear}
-                  className="text-[11px] text-zinc-400 underline-offset-2 hover:text-white hover:underline"
+                  className="shrink-0 text-[11px] whitespace-nowrap text-zinc-400 underline-offset-2 hover:text-white hover:underline"
                 >
                   收起特效
                 </button>
@@ -972,10 +972,10 @@ export function NbaPlayByPlayView({
               })}
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
-            <span>
+          <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
+            <span className="min-w-0 truncate">
               {spoilerLocked && effectiveReplayIdx !== null && plays[effectiveReplayIdx]
-                ? `防剧透实况演进：${formatPeriodLabel(
+                ? `防剧透演进：${formatPeriodLabel(
                     plays[effectiveReplayIdx].period
                   )} ${plays[effectiveReplayIdx].clock}`
                 : effectiveReplayIdx !== null && plays[effectiveReplayIdx]
@@ -984,9 +984,9 @@ export function NbaPlayByPlayView({
                   } (${effectiveReplayIdx + 1}/${plays.length})`
                 : game.state === 'in'
                 ? `实时直播流 · 已更新 ${plays.length} 回合`
-                : `全场共 ${plays.length} 回合 · 含 ${highlightPlays.length} 个高光进球（点击菱形锚点直达特效）`}
+                : `全场 ${plays.length} 回合 · ${highlightPlays.length} 个高光（点锚点看特效）`}
             </span>
-            <span>
+            <span className="shrink-0 whitespace-nowrap">
               Q1 →{' '}
               {spoilerLocked
                 ? '终场'
@@ -1000,7 +1000,7 @@ export function NbaPlayByPlayView({
 
       {/* 3. Feed Filter Pills (Category + Quarter) */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+        <div className="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto">
           {(
             [
               {
@@ -1027,7 +1027,7 @@ export function NbaPlayByPlayView({
                 key={f.id}
                 type="button"
                 onClick={() => setFeedFilter(f.id)}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition ${
                   active
                     ? f.id === 'highlights'
                       ? 'bg-amber-500 text-zinc-950'
@@ -1035,7 +1035,7 @@ export function NbaPlayByPlayView({
                     : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200/70 dark:bg-zinc-800 dark:text-zinc-300'
                 }`}
               >
-                {f.id === 'highlights' && <Sparkles className="h-3 w-3" />}
+                {f.id === 'highlights' && <Sparkles className="h-3 w-3 shrink-0" />}
                 <span>{f.label}</span>
               </button>
             );
@@ -1043,11 +1043,11 @@ export function NbaPlayByPlayView({
         </div>
 
         {effectiveReplayIdx === null && periodsAvailable.length > 1 && (
-          <div className="no-scrollbar flex items-center gap-1 overflow-x-auto">
+          <div className="no-scrollbar flex max-w-full items-center gap-1 overflow-x-auto">
             <button
               type="button"
               onClick={() => setPeriodFilter('all')}
-              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+              className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-bold whitespace-nowrap transition ${
                 periodFilter === 'all'
                   ? 'bg-zinc-200 text-zinc-900 dark:bg-zinc-700 dark:text-white'
                   : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
@@ -1060,7 +1060,7 @@ export function NbaPlayByPlayView({
                 key={pNum}
                 type="button"
                 onClick={() => setPeriodFilter(pNum)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-bold tabular-nums transition ${
+                className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-bold whitespace-nowrap tabular-nums transition ${
                   periodFilter === pNum
                     ? 'bg-zinc-200 text-zinc-900 dark:bg-zinc-700 dark:text-white'
                     : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
@@ -1074,7 +1074,7 @@ export function NbaPlayByPlayView({
       </div>
 
       {/* 4. Play-by-Play Stream List */}
-      <div className="max-h-[460px] divide-y divide-zinc-100 overflow-y-auto rounded-2xl border border-zinc-200/80 bg-white dark:divide-zinc-800/70 dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="divide-y divide-zinc-100 rounded-2xl border border-zinc-200/80 bg-white md:max-h-[460px] md:overflow-y-auto dark:divide-zinc-800/70 dark:border-zinc-800 dark:bg-zinc-900">
         {visibleFeed.length === 0 ? (
           <div className="py-10 text-center text-sm text-zinc-400">
             当前筛选条件下暂无回合记录
@@ -1096,6 +1096,36 @@ export function NbaPlayByPlayView({
             const isNewestActive = idx === 0 && (isPlaying || game.state === 'in');
             const hlTheme = item.highlight ? HIGHLIGHT_THEMES[item.highlight] : null;
 
+            const commentaryNode =
+              item.playerId &&
+              /^\d+$/.test(item.playerId) &&
+              onInspectPlayer &&
+              item.playerNameCn &&
+              item.textCn.startsWith(item.playerNameCn) ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onInspectPlayer({
+                        id: item.playerId!,
+                        nameCn: item.playerNameCn!,
+                        headshot: item.playerHeadshot,
+                        teamAbbr: team?.abbr,
+                        teamNameCn: team?.nameCn,
+                        teamColor: team?.color,
+                      });
+                    }}
+                    className="font-extrabold decoration-zinc-400 underline-offset-2 hover:underline"
+                  >
+                    {item.playerNameCn}
+                  </button>
+                  {item.textCn.slice(item.playerNameCn.length)}
+                </>
+              ) : (
+                item.textCn
+              );
+
             return (
               <motion.div
                 key={item.id}
@@ -1110,7 +1140,7 @@ export function NbaPlayByPlayView({
                     setReplayIndex(item.seq);
                   }
                 }}
-                className={`group flex items-center justify-between gap-3 px-4 py-3 text-[13px] transition-colors sm:text-sm ${
+                className={`group px-3.5 py-2.5 text-[13px] transition-colors sm:px-4 sm:py-3 sm:text-sm ${
                   item.highlight || item.scoringPlay ? 'cursor-pointer' : ''
                 } ${
                   item.highlight
@@ -1120,112 +1150,151 @@ export function NbaPlayByPlayView({
                     : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/45'
                 }`}
               >
-                {/* Left: Clock + Team Accent + Commentary */}
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <div className="w-16 shrink-0 text-right tabular-nums">
-                    <span className="text-xs font-bold text-zinc-400 dark:text-zinc-500">
-                      {formatPeriodLabel(item.period)}
-                    </span>{' '}
-                    <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">
-                      {item.clock}
-                    </span>
-                  </div>
-
-                  <span
-                    style={{ backgroundColor: sideColor }}
-                    className="h-7 w-1 shrink-0 rounded-full opacity-85"
-                  />
-
-                  {team ? (
-                    <img
-                      src={team.logo}
-                      alt={team.nameCn}
-                      loading="lazy"
-                      className="h-6 w-6 shrink-0 object-contain"
-                    />
-                  ) : (
-                    <div className="h-6 w-6 shrink-0" />
-                  )}
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                {/* Mobile Stacked Play Layout: Full-width readable commentary */}
+                <div className="space-y-1.5 sm:hidden">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        style={{ backgroundColor: sideColor }}
+                        className="h-3.5 w-1 shrink-0 rounded-full opacity-90"
+                      />
+                      <span className="shrink-0 text-xs font-bold whitespace-nowrap tabular-nums text-zinc-400 dark:text-zinc-500">
+                        {formatPeriodLabel(item.period)}{' '}
+                        <span className="font-semibold text-zinc-600 dark:text-zinc-300">
+                          {item.clock}
+                        </span>
+                      </span>
+                      {team && (
+                        <img
+                          src={team.logo}
+                          alt={team.nameCn}
+                          loading="lazy"
+                          className="h-4.5 w-4.5 shrink-0 object-contain"
+                        />
+                      )}
                       {hlTheme && (
                         <span
                           style={{ background: hlTheme.badgeBg }}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-extrabold text-white"
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10.5px] font-extrabold whitespace-nowrap text-white"
                         >
-                          <Zap className="h-3 w-3" />
+                          <Zap className="h-2.5 w-2.5 shrink-0" />
                           {item.highlightLabel || hlTheme.defaultLabel}
                         </span>
                       )}
+                    </div>
 
+                    <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap tabular-nums">
+                      {item.scoreValue > 0 && (
+                        <span
+                          style={{ color: sideColor }}
+                          className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-extrabold dark:bg-zinc-800"
+                        >
+                          +{item.scoreValue}
+                        </span>
+                      )}
                       <span
-                        className={`${
+                        className={`score-display text-right text-xs ${
                           item.scoringPlay
-                            ? 'font-bold text-zinc-900 dark:text-zinc-50'
-                            : 'text-zinc-600 dark:text-zinc-300'
+                            ? 'rounded-md bg-zinc-100/90 px-1.5 py-0.5 font-extrabold text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
+                            : 'font-medium text-zinc-400 dark:text-zinc-500'
                         }`}
                       >
-                        {item.playerId &&
-                        /^\d+$/.test(item.playerId) &&
-                        onInspectPlayer &&
-                        item.playerNameCn &&
-                        item.textCn.startsWith(item.playerNameCn) ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onInspectPlayer({
-                                  id: item.playerId!,
-                                  nameCn: item.playerNameCn!,
-                                  headshot: item.playerHeadshot,
-                                  teamAbbr: team?.abbr,
-                                  teamNameCn: team?.nameCn,
-                                  teamColor: team?.color,
-                                });
-                              }}
-                              className="font-extrabold decoration-zinc-400 underline-offset-2 hover:underline"
-                            >
-                              {item.playerNameCn}
-                            </button>
-                            {item.textCn.slice(item.playerNameCn.length)}
-                          </>
-                        ) : (
-                          item.textCn
-                        )}
+                        {item.awayScore} - {item.homeScore}
                       </span>
                     </div>
                   </div>
-                </div>
 
-                {/* Right: Score Delta + Running Score + FX Trigger Hint */}
-                <div className="flex shrink-0 items-center gap-2 tabular-nums">
-                  {item.highlight && (
-                    <span className="hidden items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-amber-600 opacity-0 transition group-hover:opacity-100 sm:inline-flex dark:text-amber-300">
-                      <Sparkles className="h-3 w-3" />
-                      特效
-                    </span>
-                  )}
-
-                  {item.scoreValue > 0 && (
-                    <span
-                      style={{ color: sideColor }}
-                      className="rounded-lg bg-zinc-100 px-2 py-0.5 text-xs font-extrabold dark:bg-zinc-800"
-                    >
-                      +{item.scoreValue}
-                    </span>
-                  )}
-
-                  <span
-                    className={`score-display min-w-[66px] text-right text-[13px] ${
+                  <p
+                    className={`leading-snug ${
                       item.scoringPlay
-                        ? 'rounded-lg bg-zinc-100/90 px-2 py-0.5 font-extrabold text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
-                        : 'font-medium text-zinc-400 dark:text-zinc-500'
+                        ? 'font-bold text-zinc-900 dark:text-zinc-50'
+                        : 'text-zinc-600 dark:text-zinc-300'
                     }`}
                   >
-                    {item.awayScore} - {item.homeScore}
-                  </span>
+                    {commentaryNode}
+                  </p>
+                </div>
+
+                {/* Desktop Single-Row Broadcast Layout */}
+                <div className="hidden items-center justify-between gap-3 sm:flex">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <div className="w-16 shrink-0 text-right tabular-nums">
+                      <span className="text-xs font-bold text-zinc-400 dark:text-zinc-500">
+                        {formatPeriodLabel(item.period)}
+                      </span>{' '}
+                      <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                        {item.clock}
+                      </span>
+                    </div>
+
+                    <span
+                      style={{ backgroundColor: sideColor }}
+                      className="h-7 w-1 shrink-0 rounded-full opacity-85"
+                    />
+
+                    {team ? (
+                      <img
+                        src={team.logo}
+                        alt={team.nameCn}
+                        loading="lazy"
+                        className="h-6 w-6 shrink-0 object-contain"
+                      />
+                    ) : (
+                      <div className="h-6 w-6 shrink-0" />
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {hlTheme && (
+                          <span
+                            style={{ background: hlTheme.badgeBg }}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-extrabold whitespace-nowrap text-white"
+                          >
+                            <Zap className="h-3 w-3 shrink-0" />
+                            {item.highlightLabel || hlTheme.defaultLabel}
+                          </span>
+                        )}
+
+                        <span
+                          className={
+                            item.scoringPlay
+                              ? 'font-bold text-zinc-900 dark:text-zinc-50'
+                              : 'text-zinc-600 dark:text-zinc-300'
+                          }
+                        >
+                          {commentaryNode}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2 whitespace-nowrap tabular-nums">
+                    {item.highlight && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-amber-600 opacity-0 transition group-hover:opacity-100 dark:text-amber-300">
+                        <Sparkles className="h-3 w-3" />
+                        特效
+                      </span>
+                    )}
+
+                    {item.scoreValue > 0 && (
+                      <span
+                        style={{ color: sideColor }}
+                        className="rounded-lg bg-zinc-100 px-2 py-0.5 text-xs font-extrabold dark:bg-zinc-800"
+                      >
+                        +{item.scoreValue}
+                      </span>
+                    )}
+
+                    <span
+                      className={`score-display min-w-[66px] text-right text-[13px] ${
+                        item.scoringPlay
+                          ? 'rounded-lg bg-zinc-100/90 px-2 py-0.5 font-extrabold text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
+                          : 'font-medium text-zinc-400 dark:text-zinc-500'
+                      }`}
+                    >
+                      {item.awayScore} - {item.homeScore}
+                    </span>
+                  </div>
                 </div>
               </motion.div>
             );

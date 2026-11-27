@@ -35,9 +35,9 @@ function GroupCard({
       <table className="w-full border-collapse text-[13px] sm:text-sm">
         <thead>
           <tr className="border-b border-zinc-100 text-xs font-bold text-zinc-400 dark:border-zinc-800/70">
-            <th className="px-4 py-2.5 text-left">排名 / 战队</th>
-            <th className="px-3.5 py-2.5 text-right whitespace-nowrap">大场胜 - 负</th>
-            <th className="px-4 py-2.5 text-right whitespace-nowrap">胜率</th>
+            <th className="px-3 py-2.5 text-left whitespace-nowrap sm:px-4">排名 / 战队</th>
+            <th className="px-2.5 py-2.5 text-right whitespace-nowrap sm:px-3.5">大场胜 - 负</th>
+            <th className="px-3 py-2.5 text-right whitespace-nowrap sm:px-4">胜率</th>
           </tr>
         </thead>
         <tbody>
@@ -54,8 +54,8 @@ function GroupCard({
                   fav ? 'bg-amber-50/50 dark:bg-amber-500/[0.06]' : ''
                 }`}
               >
-                <td className="px-4 py-3.5">
-                  <div className="flex items-center gap-3">
+                <td className="w-full max-w-0 px-3 py-3 sm:w-auto sm:max-w-none sm:px-4 sm:py-3.5">
+                  <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
                     <span
                       className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold tabular-nums ${
                         row.ordinal === 1
@@ -70,7 +70,7 @@ function GroupCard({
                       {row.ordinal}
                     </span>
 
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 p-1.5 ring-1 ring-black/10 dark:bg-zinc-800 dark:ring-white/10">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-zinc-900 p-1.5 ring-1 ring-black/10 sm:h-9 sm:w-9 dark:bg-zinc-800 dark:ring-white/10">
                       {row.team.logo && (
                         <img
                           src={row.team.logo}
@@ -81,9 +81,9 @@ function GroupCard({
                       )}
                     </div>
 
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[15px] font-extrabold text-zinc-900 dark:text-zinc-50">
+                        <span className="text-sm font-extrabold whitespace-nowrap text-zinc-900 sm:text-[15px] dark:text-zinc-50">
                           {row.team.code}
                         </span>
                         {onToggleFavorite && row.team.code && row.team.code !== 'TBD' && (
@@ -100,7 +100,7 @@ function GroupCard({
                             aria-label={
                               fav ? `取消关注 ${row.team.code}` : `关注 ${row.team.code}`
                             }
-                            className={`rounded-full p-0.5 transition active:scale-90 ${
+                            className={`shrink-0 rounded-full p-0.5 transition active:scale-90 ${
                               fav
                                 ? 'text-amber-400'
                                 : 'text-zinc-300 hover:text-amber-400 dark:text-zinc-600 dark:hover:text-amber-400'
@@ -117,11 +117,11 @@ function GroupCard({
                   </div>
                 </td>
 
-                <td className="score-display px-3.5 py-3.5 text-right text-sm font-black whitespace-nowrap text-zinc-900 tabular-nums dark:text-zinc-100">
+                <td className="score-display px-2.5 py-3 text-right text-sm font-black whitespace-nowrap text-zinc-900 tabular-nums sm:px-3.5 sm:py-3.5 dark:text-zinc-100">
                   {row.wins} - {row.losses}
                 </td>
 
-                <td className="px-4 py-3.5 text-right tabular-nums">
+                <td className="px-3 py-3 text-right tabular-nums sm:px-4 sm:py-3.5">
                   <div className="inline-flex flex-col items-end gap-1">
                     <span className="text-[13px] font-extrabold leading-none text-zinc-800 dark:text-zinc-200">
                       {row.winPct}

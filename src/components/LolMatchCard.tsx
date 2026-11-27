@@ -176,7 +176,7 @@ export function LolMatchCard({
           onSelect(match);
         }
       }}
-      className={`group relative flex flex-col justify-between cursor-pointer overflow-hidden rounded-3xl border bg-white p-5 transition-all select-none hover:shadow-lg dark:bg-zinc-900/95 ${
+      className={`group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border bg-white p-4 transition-all select-none hover:shadow-lg sm:rounded-3xl sm:p-5 dark:bg-zinc-900/95 ${
         isLive
           ? 'border-emerald-500/40 shadow-sm shadow-emerald-500/8 dark:border-emerald-500/35'
           : hasFav
@@ -349,12 +349,12 @@ export function LolMatchCard({
             </AnimatePresence>
           </div>
         ) : (
-          <div className="flex items-center justify-between text-xs font-medium text-zinc-500 tabular-nums dark:text-zinc-400">
-            <span>
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-zinc-500 tabular-nums dark:text-zinc-400">
+            <span className="truncate">
               {match.beijingDate.slice(5).replace('-', '月')}日 {match.beijingTime} ·{' '}
               {match.statusText}
             </span>
-            <span className="font-semibold text-zinc-500 group-hover:text-zinc-800 dark:text-zinc-400 dark:group-hover:text-zinc-200">
+            <span className="shrink-0 font-semibold whitespace-nowrap text-zinc-500 group-hover:text-zinc-800 dark:text-zinc-400 dark:group-hover:text-zinc-200">
               分路对位 & 出装 →
             </span>
           </div>

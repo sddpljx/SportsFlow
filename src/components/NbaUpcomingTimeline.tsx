@@ -28,6 +28,7 @@ interface NbaUpcomingTimelineProps {
   loadingHistory: boolean;
   hasMoreHistory: boolean;
   nextHintDate: string;
+  recentCompletedCount?: number;
   onlyFavorites: boolean;
   noSpoiler?: boolean;
   rawUpcomingTotal: number;
@@ -56,6 +57,7 @@ export function NbaUpcomingTimeline({
   loadingHistory,
   hasMoreHistory,
   nextHintDate,
+  recentCompletedCount = 0,
   onlyFavorites,
   noSpoiler = false,
   rawUpcomingTotal,
@@ -275,7 +277,7 @@ export function NbaUpcomingTimeline({
   };
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-5 sm:space-y-7">
       {/* 1. Top Overscroll / Pull-to-Load History Bar */}
       {hasMoreHistory && (
         <div
@@ -291,7 +293,7 @@ export function NbaUpcomingTimeline({
               cooldownUntilRef.current = Date.now() + 900;
               void onLoadPreviousMatchday();
             }}
-            className={`group relative inline-flex items-center gap-2 overflow-hidden rounded-full border px-4 py-2 text-xs font-semibold transition active:scale-95 ${
+            className={`group relative inline-flex max-w-full items-center gap-1.5 overflow-hidden rounded-full border px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition active:scale-95 sm:gap-2 sm:px-4 sm:py-2 ${
               pullRatio >= 0.85
                 ? 'border-amber-400/70 bg-amber-500/15 text-amber-700 shadow-xs dark:border-amber-400/50 dark:text-amber-300'
                 : 'border-zinc-200/85 bg-white/95 text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/95 dark:text-zinc-300 dark:hover:text-white'
@@ -306,8 +308,8 @@ export function NbaUpcomingTimeline({
 
             {loadingHistory ? (
               <>
-                <Loader2 className="relative z-10 h-4 w-4 animate-spin text-amber-500" />
-                <span className="relative z-10">
+                <Loader2 className="relative z-10 h-3.5 w-3.5 shrink-0 animate-spin text-amber-500 sm:h-4 sm:w-4" />
+                <span className="relative z-10 truncate">
                   正在加载 {hintDateLabel} 历史赛果...
                 </span>
               </>
@@ -318,9 +320,16 @@ export function NbaUpcomingTimeline({
                     transform:
                       pullRatio > 0.85 ? 'rotate(180deg)' : 'rotate(0deg)',
                   }}
-                  className="relative z-10 h-4 w-4 text-amber-500 transition-transform duration-200 group-hover:-translate-y-0.5"
+                  className="relative z-10 h-3.5 w-3.5 shrink-0 text-amber-500 transition-transform duration-200 group-hover:-translate-y-0.5 sm:h-4 sm:w-4"
                 />
-                <span className="relative z-10">
+                <span className="relative z-10 truncate sm:hidden">
+                  {pullRatio >= 0.85
+                    ? `松手展开 ${hintDateLabel} 完赛回放`
+                    : historyBlocks.length === 0
+                    ? `上滑或点击查看 ${hintDateLabel} 完赛${recentCompletedCount > 0 ? ` (${recentCompletedCount}场回放)` : '回放'}`
+                    : `继续上滑加载 ${hintDateLabel}`}
+                </span>
+                <span className="relative z-10 hidden sm:inline">
                   {pullRatio >= 0.85
                     ? `继续上滑立即展开 ${hintDateLabel} 历史比赛`
                     : historyBlocks.length === 0
