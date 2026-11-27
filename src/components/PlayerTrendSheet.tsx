@@ -382,7 +382,7 @@ export function PlayerTrendSheet({ seed, onClose }: PlayerTrendSheetProps) {
             {/* Header Card */}
             <div className="relative shrink-0 overflow-x-clip border-b border-zinc-100 px-4 pt-3.5 pb-3.5 sm:px-5 sm:pt-4.5 sm:pb-4.5 dark:border-zinc-800">
               <div
-                className="pointer-events-none absolute inset-x-0 top-0 h-28 opacity-[0.1] dark:opacity-[0.17]"
+                className="pointer-events-none absolute inset-0 opacity-[0.1] dark:opacity-[0.17]"
                 style={{
                   background: `radial-gradient(circle at 20% 0%, ${accentColor}, transparent 75%)`,
                 }}

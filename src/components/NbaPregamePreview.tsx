@@ -154,12 +154,12 @@ function TeamInjuryCard({
                   </div>
 
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-sm font-bold text-zinc-900 group-hover:underline dark:text-zinc-100">
+                    <div className="flex items-center gap-1.5">
+                      <span className="max-w-[7.5rem] truncate text-sm font-bold text-zinc-900 group-hover:underline sm:max-w-[11rem] dark:text-zinc-100">
                         {inj.nameCn}
                       </span>
                       {inj.jersey && (
-                        <span className="text-xs font-semibold text-zinc-400 tabular-nums">
+                        <span className="shrink-0 text-xs font-semibold text-zinc-400 tabular-nums">
                           #{inj.jersey}
                         </span>
                       )}
@@ -263,16 +263,16 @@ function StarMatchupRow({
         />
         <div className="min-w-0 flex-1">
           <div
-            className={`flex flex-wrap items-center gap-1.5 ${
+            className={`flex items-center gap-1.5 ${
               isRight ? 'justify-end' : 'justify-start'
             }`}
           >
-            <span className="truncate text-sm font-extrabold text-zinc-900 group-hover:underline dark:text-zinc-100">
+            <span className="max-w-[7rem] truncate text-sm font-extrabold text-zinc-900 group-hover:underline sm:max-w-[10.5rem] dark:text-zinc-100">
               {item.player.nameCn}
             </span>
             {item.injuryStatusCn && item.injurySeverity && (
               <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${severityBadgeClass(
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${severityBadgeClass(
                   item.injurySeverity
                 )}`}
               >

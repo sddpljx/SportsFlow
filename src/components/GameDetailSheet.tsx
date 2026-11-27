@@ -349,7 +349,7 @@ function PlayerTable({
               }`}
             >
               {/* Rich Player Identity Cell */}
-              <td className="sticky left-0 z-10 min-w-[138px] max-w-[156px] bg-white px-2.5 py-2.5 group-hover:bg-zinc-50 sm:min-w-[224px] sm:max-w-none sm:px-4 sm:py-3 dark:bg-zinc-900 dark:group-hover:bg-zinc-800/70">
+              <td className="sticky left-0 z-10 min-w-[138px] max-w-[156px] bg-white px-2.5 py-2.5 group-hover:bg-zinc-50 sm:min-w-[216px] sm:max-w-[244px] sm:px-4 sm:py-3 dark:bg-zinc-900 dark:group-hover:bg-zinc-800/70">
                 <div className="flex items-center justify-between gap-1.5 sm:gap-2">
                   <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                     <PlayerHeadshot
@@ -360,7 +360,7 @@ function PlayerTable({
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate text-[13px] font-bold text-zinc-900 group-hover:underline sm:text-sm dark:text-zinc-50">
+                        <span className="max-w-[5.75rem] truncate text-[13px] font-bold text-zinc-900 group-hover:underline sm:max-w-[9rem] sm:text-sm dark:text-zinc-50">
                           {p.nameCn}
                         </span>
                       </div>
@@ -535,7 +535,7 @@ function PlayerTable({
                   }`}
                 >
                   <div
-                    className="pointer-events-none absolute inset-x-0 top-0 h-14 opacity-[0.07] dark:opacity-[0.13]"
+                    className="pointer-events-none absolute inset-0 opacity-[0.07] dark:opacity-[0.13]"
                     style={{
                       background: `radial-gradient(circle at 15% 0%, ${team.color}, transparent 75%)`,
                     }}
@@ -551,11 +551,11 @@ function PlayerTable({
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="truncate text-sm font-extrabold text-zinc-900 dark:text-white">
+                          <span className="max-w-[7rem] truncate text-sm font-extrabold text-zinc-900 dark:text-white">
                             {p.nameCn}
                           </span>
                           {rankIdx === 0 && (
-                            <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
+                            <span className="shrink-0 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
                               MVP
                             </span>
                           )}
@@ -822,7 +822,7 @@ export function GameDetailSheet({
             >
               {/* Ambient dual-team hero wash */}
               <div
-                className="pointer-events-none absolute inset-x-0 top-0 h-28 opacity-[0.065] dark:opacity-[0.13]"
+                className="pointer-events-none absolute inset-0 opacity-[0.06] dark:opacity-[0.12]"
                 style={{
                   background: `linear-gradient(90deg, ${game.away.color} 0%, transparent 50%, ${game.home.color} 100%)`,
                 }}

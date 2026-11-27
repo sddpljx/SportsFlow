@@ -464,7 +464,7 @@ export function LolDetailSheet({
               className="relative shrink-0 overflow-x-clip border-b border-zinc-100 px-3.5 pt-2 pb-3.5 sm:px-5 md:px-6 md:pt-5 md:pb-4 dark:border-zinc-800"
             >
               <div
-                className="pointer-events-none absolute inset-x-0 top-0 h-28 opacity-[0.06] dark:opacity-[0.11]"
+                className="pointer-events-none absolute inset-0 opacity-[0.055] dark:opacity-[0.11]"
                 style={{
                   background:
                     'linear-gradient(90deg, #0ea5e9 0%, transparent 50%, #f43f5e 100%)',

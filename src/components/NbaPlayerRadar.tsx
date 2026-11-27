@@ -227,12 +227,12 @@ export function NbaPlayerRadar({
               className="h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: color }}
             />
-            <span className="truncate text-sm font-extrabold text-zinc-900 dark:text-white">
+            <span className="max-w-[8rem] truncate text-sm font-extrabold text-zinc-900 sm:max-w-[12rem] dark:text-white">
               {m.player.nameCn}
             </span>
-            <span className="text-xs text-zinc-400">{team.nameCn}</span>
+            <span className="shrink-0 text-xs text-zinc-400">{team.nameCn}</span>
           </div>
-          <span className="score-display text-base font-black tabular-nums text-zinc-900 dark:text-white">
+          <span className="score-display shrink-0 text-base font-black whitespace-nowrap tabular-nums text-zinc-900 dark:text-white">
             {m.player.pts} 分
           </span>
         </div>

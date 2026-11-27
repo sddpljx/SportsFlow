@@ -156,7 +156,7 @@ function TeamRow({
                 }}
                 aria-label={isFavorite ? `取消关注${side.nameCn}` : `关注${side.nameCn}`}
                 title={isFavorite ? `已关注 ${side.nameCn}（点击取消）` : `关注 ${side.nameCn}`}
-                className={`rounded-full p-1 transition active:scale-90 ${
+                className={`shrink-0 rounded-full p-1 transition active:scale-90 ${
                   isFavorite
                     ? 'text-amber-400'
                     : 'text-zinc-300 opacity-75 hover:text-amber-400 hover:opacity-100 dark:text-zinc-600 dark:hover:text-amber-400'
@@ -182,7 +182,7 @@ function TeamRow({
         </div>
       </div>
 
-      <div className="flex items-center gap-2.5">
+      <div className="flex shrink-0 items-center gap-2.5">
         {spoilerMasked ? (
           <span className="rounded-xl bg-zinc-100 px-3 py-1.5 text-sm font-black tracking-widest text-zinc-400 select-none dark:bg-zinc-800/90 dark:text-zinc-500">
             •••
@@ -243,10 +243,10 @@ function StarPerformerPill({
           teamColor: team.color,
         });
       }}
-      title={clickable ? `查看 ${star.nameCn} 近10场状态走势` : undefined}
-      className={`inline-flex min-w-0 items-center gap-1.5 rounded-full border border-zinc-200/70 bg-zinc-50/90 py-1 pr-2.5 pl-1 text-xs transition dark:border-zinc-800 dark:bg-zinc-800/75 ${
+      title={clickable ? `查看 ${star.nameCn} 近10场状态走势` : star.nameCn}
+      className={`inline-flex max-w-[calc(50%-3px)] min-w-0 items-center gap-1.5 rounded-full border border-zinc-200/75 bg-white/80 py-1 pr-2.5 pl-1 text-xs transition dark:border-zinc-700/80 dark:bg-zinc-800/80 ${
         clickable
-          ? 'cursor-pointer hover:border-zinc-300 hover:bg-zinc-100 dark:hover:border-zinc-700 dark:hover:bg-zinc-800'
+          ? 'cursor-pointer hover:border-zinc-300 hover:bg-white dark:hover:border-zinc-600 dark:hover:bg-zinc-800'
           : ''
       }`}
     >
@@ -256,10 +256,10 @@ function StarPerformerPill({
         teamColor={team.color}
         sizeClass="h-5 w-5"
       />
-      <span className="truncate font-semibold text-zinc-700 dark:text-zinc-200">
+      <span className="max-w-[4.75rem] min-w-0 truncate font-semibold text-zinc-700 sm:max-w-[5.5rem] dark:text-zinc-200">
         {star.nameCn}
       </span>
-      <span className="font-extrabold text-zinc-950 tabular-nums dark:text-white">
+      <span className="shrink-0 font-extrabold whitespace-nowrap text-zinc-950 tabular-nums dark:text-white">
         {star.value}
         {suffix}
       </span>
@@ -322,15 +322,15 @@ export function GameCard({
           : 'border-zinc-200/85 shadow-2xs hover:border-zinc-300/90 dark:border-zinc-800/95 dark:hover:border-zinc-700/90'
       }`}
     >
-      {/* Subtle ambient team-color wash at top */}
+      {/* Subtle full-card ambient team-color wash */}
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-20 opacity-[0.06] dark:opacity-[0.11]"
+        className="pointer-events-none absolute inset-0 opacity-[0.055] dark:opacity-[0.11]"
         style={{
           background: `linear-gradient(90deg, ${game.away.color} 0%, transparent 50%, ${game.home.color} 100%)`,
         }}
       />
 
-      <div>
+      <div className="relative">
         {/* Header row: Status badge + Excitement badge + Replay CTA */}
         <div className="relative mb-2.5 flex items-center justify-between gap-2 sm:mb-3">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -408,7 +408,7 @@ export function GameCard({
         </div>
 
         {/* Away & Home Score Rows */}
-        <div className="relative divide-y divide-zinc-100/90 dark:divide-zinc-800/75">
+        <div className="relative divide-y divide-zinc-200/55 dark:divide-zinc-800/75">
           <TeamRow
             side={game.away}
             isLive={isLive}
@@ -452,11 +452,11 @@ export function GameCard({
         {/* Live Win Probability Bar */}
         {isLive && !spoilerMasked && typeof game.winProbHome === 'number' && (
           <div className="mt-3.5 space-y-1.5">
-            <div className="flex justify-between text-xs font-semibold text-zinc-500 tabular-nums dark:text-zinc-400">
-              <span>
+            <div className="flex justify-between gap-2 text-xs font-semibold text-zinc-500 tabular-nums dark:text-zinc-400">
+              <span className="truncate">
                 {game.away.nameCn} 胜率 {100 - game.winProbHome}%
               </span>
-              <span>
+              <span className="truncate">
                 {game.home.nameCn} 胜率 {game.winProbHome}%
               </span>
             </div>
@@ -479,7 +479,7 @@ export function GameCard({
       </div>
 
       {/* Footer: Spoiler Shield OR Live Play Ticker OR Quarter Splits + Star Performers */}
-      <div className="mt-3.5 border-t border-zinc-100 pt-3 dark:border-zinc-800/80">
+      <div className="relative mt-3.5 border-t border-zinc-200/60 pt-3 dark:border-zinc-800/80">
         {spoilerMasked ? (
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="inline-flex min-w-0 items-center gap-1.5 truncate font-medium text-zinc-500 dark:text-zinc-400">
@@ -536,7 +536,7 @@ export function GameCard({
                   return (
                     <div
                       key={i}
-                      className="flex shrink-0 items-center gap-1 rounded-lg bg-zinc-50 px-1.5 py-0.5 text-[11px] whitespace-nowrap tabular-nums ring-1 ring-inset ring-zinc-200/65 sm:px-2 sm:py-1 sm:text-xs dark:bg-zinc-800/65 dark:ring-zinc-700/60"
+                      className="flex shrink-0 items-center gap-1 rounded-lg bg-white/80 px-1.5 py-0.5 text-[11px] whitespace-nowrap tabular-nums ring-1 ring-inset ring-zinc-200/70 sm:px-2 sm:py-1 sm:text-xs dark:bg-zinc-800/70 dark:ring-zinc-700/60"
                     >
                       <span className="text-[10.5px] font-bold text-zinc-400 sm:text-[11px] dark:text-zinc-500">
                         {i < 4 ? `Q${i + 1}` : `OT${i > 4 ? i - 3 : ''}`}
@@ -566,7 +566,7 @@ export function GameCard({
 
             {/* Standout Game Star Performers with Avatars */}
             {(awayStar || homeStar) && (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
                 {awayStar && (
                   <StarPerformerPill
                     star={awayStar}
@@ -584,32 +584,28 @@ export function GameCard({
               </div>
             )}
           </div>
-        ) : awayStar && homeStar ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        ) : awayStar || homeStar ? (
+          <div className="flex min-w-0 items-center gap-1.5">
+            {awayStar && (
               <StarPerformerPill
                 star={awayStar}
                 team={game.away}
                 suffix=""
                 onInspectPlayer={onInspectPlayer}
               />
+            )}
+            {homeStar && (
               <StarPerformerPill
                 star={homeStar}
                 team={game.home}
                 suffix=""
                 onInspectPlayer={onInspectPlayer}
               />
-            </div>
-            <span className="shrink-0 text-xs font-semibold text-zinc-400 transition group-hover:text-zinc-700 dark:group-hover:text-zinc-200">
-              伤病 & 前瞻
-            </span>
+            )}
           </div>
         ) : (
-          <div className="flex items-center justify-between text-xs font-medium text-zinc-500 dark:text-zinc-400">
+          <div className="flex items-center text-xs font-medium text-zinc-500 dark:text-zinc-400">
             <span className="truncate">{game.venue || '常规赛对决'}</span>
-            <span className="font-semibold text-zinc-400 group-hover:text-zinc-700 dark:group-hover:text-zinc-200">
-              伤病 & 前瞻 →
-            </span>
           </div>
         )}
       </div>

@@ -100,7 +100,7 @@ function LolTeamRow({
                 }}
                 aria-label={isFavorite ? `取消关注 ${side.code}` : `关注 ${side.code}`}
                 title={isFavorite ? `已关注 ${side.code}（点击取消）` : `关注 ${side.code}`}
-                className={`rounded-full p-1 transition active:scale-90 ${
+                className={`shrink-0 rounded-full p-1 transition active:scale-90 ${
                   isFavorite
                     ? 'text-amber-400'
                     : 'text-zinc-300 opacity-75 hover:text-amber-400 hover:opacity-100 dark:text-zinc-600 dark:hover:text-amber-400'
@@ -116,7 +116,7 @@ function LolTeamRow({
         </div>
       </div>
 
-      <div className="flex items-center gap-2.5">
+      <div className="flex shrink-0 items-center gap-2.5">
         <RollingNumber
           value={matchHasScore(isLive, isCompleted) ? side.gameWins : null}
           className={`text-[28px] font-black leading-none sm:text-[32px] ${
@@ -184,16 +184,16 @@ export function LolMatchCard({
           : 'border-zinc-200/85 shadow-2xs hover:border-zinc-300/90 dark:border-zinc-800/95 dark:hover:border-zinc-700/90'
       }`}
     >
-      {/* Subtle Blue/Red Rift Wash */}
+      {/* Subtle full-card Blue/Red Rift Wash */}
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-20 opacity-[0.055] dark:opacity-[0.1]"
+        className="pointer-events-none absolute inset-0 opacity-[0.055] dark:opacity-[0.1]"
         style={{
           background:
             'linear-gradient(90deg, #0ea5e9 0%, transparent 50%, #f43f5e 100%)',
         }}
       />
 
-      <div>
+      <div className="relative">
         {/* Top Meta Row */}
         <div className="relative mb-3 flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -232,7 +232,7 @@ export function LolMatchCard({
         </div>
 
         {/* Series Score Rows */}
-        <div className="relative divide-y divide-zinc-100/90 dark:divide-zinc-800/75">
+        <div className="relative divide-y divide-zinc-200/55 dark:divide-zinc-800/75">
           <LolTeamRow
             side={match.teamA}
             winsNeeded={winsNeeded}
@@ -331,7 +331,7 @@ export function LolMatchCard({
       </div>
 
       {/* Footer: Live Kill Ticker OR Matchday Info */}
-      <div className="mt-3.5 border-t border-zinc-100 pt-3 dark:border-zinc-800/80">
+      <div className="relative mt-3.5 border-t border-zinc-200/60 pt-3 dark:border-zinc-800/80">
         {isLive && rift?.lastAction ? (
           <div className="h-5 overflow-hidden">
             <AnimatePresence mode="popLayout" initial={false}>
