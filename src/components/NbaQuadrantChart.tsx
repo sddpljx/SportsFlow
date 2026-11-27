@@ -200,17 +200,17 @@ export function NbaQuadrantChart({
 
   return (
     <div className="space-y-3.5">
-      <div className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:p-4 dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="overflow-hidden rounded-3xl border border-zinc-200/85 bg-white p-4 shadow-2xs sm:p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[13px]">
           <div>
-            <span className="font-bold text-zinc-900 dark:text-white">
+            <span className="font-extrabold text-zinc-900 dark:text-white">
               球队场均攻防象限图
             </span>
-            <span className="ml-2 text-[11px] text-zinc-400 dark:text-zinc-500">
+            <span className="ml-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
               越靠右进攻越猛 · 越靠上失分越少（防守越强）
             </span>
           </div>
-          <span className="text-[11px] font-medium tabular-nums text-zinc-400">
+          <span className="text-xs font-semibold tabular-nums text-zinc-500 dark:text-zinc-400">
             联盟基准：{avgPpg.toFixed(1)} 得 / {avgOppPpg.toFixed(1)} 失
           </span>
         </div>
@@ -336,7 +336,7 @@ export function NbaQuadrantChart({
                 x={tx}
                 y={padTop + plotH + 17}
                 textAnchor="middle"
-                className="fill-zinc-400 text-[10px] font-medium tabular-nums dark:fill-zinc-500"
+                className="fill-zinc-400 text-[11px] font-semibold tabular-nums dark:fill-zinc-500"
               >
                 {val.toFixed(1)}
               </text>
@@ -346,7 +346,7 @@ export function NbaQuadrantChart({
             x={padLeft + plotW / 2}
             y={height - 6}
             textAnchor="middle"
-            className="fill-zinc-500 text-[11px] font-semibold dark:fill-zinc-400"
+            className="fill-zinc-500 text-xs font-bold dark:fill-zinc-400"
           >
             场均得分 PPG（进攻火力 →）
           </text>
@@ -361,7 +361,7 @@ export function NbaQuadrantChart({
                 x={padLeft - 8}
                 y={ty + 3.5}
                 textAnchor="end"
-                className="fill-zinc-400 text-[10px] font-medium tabular-nums dark:fill-zinc-500"
+                className="fill-zinc-400 text-[11px] font-semibold tabular-nums dark:fill-zinc-500"
               >
                 {val.toFixed(1)}
               </text>
@@ -372,7 +372,7 @@ export function NbaQuadrantChart({
             y={padTop + plotH / 2}
             textAnchor="middle"
             transform={`rotate(-90 14 ${padTop + plotH / 2})`}
-            className="fill-zinc-500 text-[11px] font-semibold dark:fill-zinc-400"
+            className="fill-zinc-500 text-xs font-bold dark:fill-zinc-400"
           >
             场均失分 OppPPG（↑ 防守压制）
           </text>
@@ -431,20 +431,20 @@ export function NbaQuadrantChart({
           initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.16 }}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-2xs dark:border-zinc-800 dark:bg-zinc-900"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-zinc-200/85 bg-white p-4.5 shadow-2xs sm:p-5 dark:border-zinc-800 dark:bg-zinc-900"
         >
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3.5">
             <img
               src={activeTeam.entry.team.logo}
               alt={activeTeam.entry.team.nameCn}
-              className="h-11 w-11 shrink-0 object-contain"
+              className="h-12 w-12 shrink-0 object-contain"
             />
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-extrabold text-zinc-900 dark:text-white">
+                <span className="text-base font-extrabold text-zinc-900 dark:text-white">
                   {activeTeam.entry.team.fullNameCn}
                 </span>
-                <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                <span className="rounded-lg bg-zinc-100 px-2 py-0.5 text-xs font-bold tabular-nums text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                   {activeTeam.confLabel} #{activeTeam.entry.seed}
                 </span>
                 {onToggleFavorite && (
@@ -470,7 +470,7 @@ export function NbaQuadrantChart({
                   </button>
                 )}
               </div>
-              <div className="mt-0.5 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
+              <div className="mt-1 text-[13px] font-medium tabular-nums text-zinc-500 dark:text-zinc-400">
                 战绩 {activeTeam.entry.wins}胜 {activeTeam.entry.losses}负 (
                 {activeTeam.entry.winPct}) · 近10场 {activeTeam.entry.last10} ·{' '}
                 {activeTeam.entry.streak}
@@ -478,27 +478,27 @@ export function NbaQuadrantChart({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-4 text-right tabular-nums">
+          <div className="grid grid-cols-3 gap-5 text-right tabular-nums">
             <div>
-              <div className="text-[10px] text-zinc-400">
+              <div className="text-xs font-medium text-zinc-400">
                 场均得分 (联盟#{activeTeam.offRank})
               </div>
-              <div className="text-sm font-extrabold text-zinc-900 dark:text-white">
+              <div className="score-display mt-0.5 text-lg font-black text-zinc-900 dark:text-white">
                 {activeTeam.entry.ppg}
               </div>
             </div>
             <div>
-              <div className="text-[10px] text-zinc-400">
+              <div className="text-xs font-medium text-zinc-400">
                 场均失分 (联盟#{activeTeam.defRank})
               </div>
-              <div className="text-sm font-extrabold text-zinc-900 dark:text-white">
+              <div className="score-display mt-0.5 text-lg font-black text-zinc-900 dark:text-white">
                 {activeTeam.entry.oppPpg}
               </div>
             </div>
             <div>
-              <div className="text-[10px] text-zinc-400">场均净胜分</div>
+              <div className="text-xs font-medium text-zinc-400">场均净胜分</div>
               <div
-                className={`text-sm font-extrabold ${
+                className={`score-display mt-0.5 text-lg font-black ${
                   activeTeam.entry.diffNum > 0
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : activeTeam.entry.diffNum < 0

@@ -22,47 +22,55 @@ function GroupCard({
   onToggleFavorite?: (team: FavoriteTeam) => void;
 }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-2xs dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="flex items-center justify-between border-b border-zinc-100 bg-zinc-50/80 px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/50">
-        <span className="text-xs font-bold text-zinc-900 dark:text-white">
+    <div className="overflow-hidden rounded-3xl border border-zinc-200/85 bg-white shadow-2xs dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="flex items-center justify-between border-b border-zinc-100 bg-zinc-50/90 px-5 py-3.5 dark:border-zinc-800 dark:bg-zinc-800/55">
+        <span className="text-sm font-extrabold text-zinc-900 dark:text-white">
           {group.groupName}
         </span>
-        <span className="text-[11px] text-zinc-400">{group.stageName}</span>
+        <span className="rounded-lg bg-zinc-200/70 px-2.5 py-0.5 text-xs font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+          {group.stageName}
+        </span>
       </div>
 
-      <table className="w-full border-collapse text-xs">
+      <table className="w-full border-collapse text-[13px] sm:text-sm">
         <thead>
-          <tr className="border-b border-zinc-100 text-[11px] font-semibold text-zinc-400 dark:border-zinc-800/70">
-            <th className="px-3.5 py-2 text-left">排名 / 战队</th>
-            <th className="px-3 py-2 text-right">大场胜-负</th>
-            <th className="px-3.5 py-2 text-right">胜率</th>
+          <tr className="border-b border-zinc-100 text-xs font-bold text-zinc-400 dark:border-zinc-800/70">
+            <th className="px-4 py-2.5 text-left">排名 / 战队</th>
+            <th className="px-3.5 py-2.5 text-right whitespace-nowrap">大场胜 - 负</th>
+            <th className="px-4 py-2.5 text-right whitespace-nowrap">胜率</th>
           </tr>
         </thead>
         <tbody>
           {group.rows.map((row, idx) => {
             const fav =
               row.team.code !== 'TBD' && Boolean(isFavoriteTeam?.(row.team.code));
+            const total = Math.max(1, row.wins + row.losses);
+            const winRatio = Math.round((row.wins / total) * 100);
+
             return (
               <tr
                 key={`${row.team.id}-${idx}`}
-                className={`border-b border-zinc-100 last:border-b-0 hover:bg-zinc-50/80 dark:border-zinc-800/60 dark:hover:bg-zinc-800/35 ${
-                  fav ? 'bg-amber-50/45 dark:bg-amber-500/[0.06]' : ''
+                className={`border-b border-zinc-100 transition-colors last:border-b-0 hover:bg-zinc-50/90 dark:border-zinc-800/60 dark:hover:bg-zinc-800/40 ${
+                  fav ? 'bg-amber-50/50 dark:bg-amber-500/[0.06]' : ''
                 }`}
               >
-                <td className="px-3.5 py-2.5">
-                  <div className="flex items-center gap-2.5">
+                <td className="px-4 py-3.5">
+                  <div className="flex items-center gap-3">
                     <span
-                      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] font-bold tabular-nums ${
-                        row.ordinal <= 2
-                          ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold tabular-nums ${
+                        row.ordinal === 1
+                          ? 'bg-emerald-500 text-white shadow-2xs dark:bg-emerald-500/90'
+                          : row.ordinal <= 2
+                          ? 'bg-emerald-500/14 text-emerald-700 dark:bg-emerald-400/18 dark:text-emerald-300'
                           : row.ordinal <= 4
-                          ? 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300'
-                          : 'text-zinc-400 dark:text-zinc-500'
+                          ? 'bg-sky-500/14 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300'
+                          : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
                       }`}
                     >
                       {row.ordinal}
                     </span>
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-900 p-1 ring-1 ring-black/10 dark:bg-zinc-800 dark:ring-white/10">
+
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 p-1.5 ring-1 ring-black/10 dark:bg-zinc-800 dark:ring-white/10">
                       {row.team.logo && (
                         <img
                           src={row.team.logo}
@@ -72,42 +80,65 @@ function GroupCard({
                         />
                       )}
                     </div>
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="font-bold text-zinc-900 dark:text-zinc-100">
-                        {row.team.code}
-                      </span>
-                      <span className="hidden truncate text-[11px] text-zinc-400 sm:inline">
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[15px] font-extrabold text-zinc-900 dark:text-zinc-50">
+                          {row.team.code}
+                        </span>
+                        {onToggleFavorite && row.team.code && row.team.code !== 'TBD' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onToggleFavorite({
+                                sport: 'lol',
+                                teamKey: row.team.code,
+                                teamName: row.team.name,
+                                teamLogo: row.team.logo,
+                              })
+                            }
+                            aria-label={
+                              fav ? `取消关注 ${row.team.code}` : `关注 ${row.team.code}`
+                            }
+                            className={`rounded-full p-0.5 transition active:scale-90 ${
+                              fav
+                                ? 'text-amber-400'
+                                : 'text-zinc-300 hover:text-amber-400 dark:text-zinc-600 dark:hover:text-amber-400'
+                            }`}
+                          >
+                            <Star className={`h-4 w-4 ${fav ? 'fill-amber-400' : ''}`} />
+                          </button>
+                        )}
+                      </div>
+                      <div className="truncate text-xs font-medium text-zinc-400 dark:text-zinc-500">
                         {row.team.name}
-                      </span>
-                      {onToggleFavorite && row.team.code && row.team.code !== 'TBD' && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onToggleFavorite({
-                              sport: 'lol',
-                              teamKey: row.team.code,
-                              teamName: row.team.name,
-                              teamLogo: row.team.logo,
-                            })
-                          }
-                          aria-label={fav ? `取消关注 ${row.team.code}` : `关注 ${row.team.code}`}
-                          className={`rounded-full p-0.5 transition active:scale-90 ${
-                            fav
-                              ? 'text-amber-400'
-                              : 'text-zinc-300 hover:text-amber-400 dark:text-zinc-600 dark:hover:text-amber-400'
-                          }`}
-                        >
-                          <Star className={`h-3.5 w-3.5 ${fav ? 'fill-amber-400' : ''}`} />
-                        </button>
-                      )}
+                      </div>
                     </div>
                   </div>
                 </td>
-                <td className="px-3 py-2.5 text-right font-semibold text-zinc-900 tabular-nums dark:text-zinc-100">
-                  {row.wins}-{row.losses}
+
+                <td className="score-display px-3.5 py-3.5 text-right text-sm font-black whitespace-nowrap text-zinc-900 tabular-nums dark:text-zinc-100">
+                  {row.wins} - {row.losses}
                 </td>
-                <td className="px-3.5 py-2.5 text-right text-zinc-500 tabular-nums dark:text-zinc-400">
-                  {row.winPct}
+
+                <td className="px-4 py-3.5 text-right tabular-nums">
+                  <div className="inline-flex flex-col items-end gap-1">
+                    <span className="text-[13px] font-extrabold leading-none text-zinc-800 dark:text-zinc-200">
+                      {row.winPct}
+                    </span>
+                    <div className="h-1.5 w-14 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                      <div
+                        style={{ width: `${winRatio}%` }}
+                        className={`h-full rounded-full ${
+                          row.ordinal <= 2
+                            ? 'bg-emerald-500'
+                            : row.ordinal <= 4
+                            ? 'bg-sky-500'
+                            : 'bg-zinc-400 dark:bg-zinc-500'
+                        }`}
+                      />
+                    </div>
+                  </div>
                 </td>
               </tr>
             );
@@ -133,7 +164,7 @@ export function LolStandingsView({
         {Array.from({ length: 2 }).map((_, i) => (
           <div
             key={i}
-            className="h-72 animate-pulse rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/60"
+            className="h-76 animate-pulse rounded-3xl bg-zinc-200/60 dark:bg-zinc-800/60"
           />
         ))}
       </div>
@@ -142,7 +173,7 @@ export function LolStandingsView({
 
   if (error && !data) {
     return (
-      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center text-sm text-rose-600 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
+      <div className="rounded-3xl border border-rose-200 bg-rose-50 p-6 text-center text-sm text-rose-600 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
         {error}
       </div>
     );
@@ -160,7 +191,7 @@ export function LolStandingsView({
       className="space-y-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl bg-zinc-200/70 p-1 dark:bg-zinc-800/90">
+        <div className="inline-flex rounded-2xl bg-zinc-200/70 p-1 dark:bg-zinc-800/90">
           {[
             { id: 'lpl' as const, label: 'LPL 中国赛区' },
             { id: 'lck' as const, label: 'LCK 韩国赛区' },
@@ -171,7 +202,7 @@ export function LolStandingsView({
                 key={item.id}
                 type="button"
                 onClick={() => setLeague(item.id)}
-                className={`relative rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
+                className={`relative rounded-xl px-4 py-1.5 text-[13px] font-bold transition-colors ${
                   active
                     ? 'text-zinc-900 dark:text-white'
                     : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -181,7 +212,7 @@ export function LolStandingsView({
                   <motion.div
                     layoutId="lol-standings-league-pill"
                     transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-                    className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
+                    className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
                   />
                 )}
                 <span className="relative z-10">{item.label}</span>
@@ -190,7 +221,7 @@ export function LolStandingsView({
           })}
         </div>
 
-        <span className="text-[11px] font-medium text-zinc-400 tabular-nums">
+        <span className="text-xs font-semibold text-zinc-500 tabular-nums dark:text-zinc-400">
           最新赛段 · {activeBlock.splitTitle}
         </span>
       </div>

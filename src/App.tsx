@@ -279,7 +279,6 @@ export function App() {
     data: lolSched,
     loading: lolLoading,
     error: lolError,
-    sseConnected: lolSse,
     lastPulseAt: lolPulse,
     manualRefresh: refreshLol,
   } = useLolSchedule(
@@ -439,15 +438,15 @@ export function App() {
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
       {/* Sticky Minimalist Glass Header */}
-      <header className="sticky top-0 z-30 border-b border-zinc-200/75 bg-zinc-50/85 backdrop-blur-xl dark:border-zinc-800/80 dark:bg-zinc-950/85">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-zinc-200/75 bg-zinc-50/88 backdrop-blur-xl dark:border-zinc-800/80 dark:bg-zinc-950/88">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
           {/* Brand + NBA / LOL Sport Switcher */}
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-xs font-black tracking-tighter text-white dark:bg-white dark:text-zinc-950">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-900 text-xs font-black tracking-tighter text-white shadow-2xs dark:bg-white dark:text-zinc-950">
                 NF
               </div>
-              <span className="hidden text-sm font-bold tracking-tight sm:inline">
+              <span className="hidden text-[15px] font-extrabold tracking-tight sm:inline">
                 Newsflow
               </span>
             </div>
@@ -467,7 +466,7 @@ export function App() {
                     key={item.id}
                     type="button"
                     onClick={() => setSport(item.id)}
-                    className={`relative rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+                    className={`relative rounded-full px-3.5 py-1 text-[13px] font-extrabold transition-colors ${
                       active
                         ? 'text-white dark:text-zinc-950'
                         : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -487,7 +486,7 @@ export function App() {
             </div>
           </div>
 
-          {/* Right Controls: View Tabs + Live Replay Toggle + Account + Theme */}
+          {/* Right Controls: View Tabs + No-Spoiler + Account + Theme */}
           <div className="flex items-center gap-1.5 sm:gap-2">
             <div className="inline-flex rounded-xl bg-zinc-200/70 p-0.5 dark:bg-zinc-800/90">
               {[
@@ -501,7 +500,7 @@ export function App() {
                     key={item.id}
                     type="button"
                     onClick={() => setView(item.id)}
-                    className={`relative flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors sm:px-3 ${
+                    className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-bold transition-colors sm:px-3.5 ${
                       active
                         ? 'text-zinc-900 dark:text-white'
                         : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -514,7 +513,7 @@ export function App() {
                         className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
                       />
                     )}
-                    <Icon className="relative z-10 h-3.5 w-3.5" />
+                    <Icon className="relative z-10 h-4 w-4" />
                     <span className="relative z-10">{item.label}</span>
                   </button>
                 );
@@ -530,7 +529,7 @@ export function App() {
                     ? '防剧透模式已开启：隐藏比分与胜负，点击从 0:0 看实况回放'
                     : '开启防剧透模式：隐藏完赛/直播比分，安心补看实况回放'
                 }
-                className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition active:scale-95 ${
                   noSpoiler
                     ? 'border-violet-500/45 bg-violet-500/14 text-violet-700 dark:border-violet-400/40 dark:bg-violet-400/18 dark:text-violet-300'
                     : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-white'
@@ -552,7 +551,7 @@ export function App() {
                 type="button"
                 onClick={() => setSimulate((s) => !s)}
                 title="调试模式：模拟实时比分推送"
-                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition active:scale-95 ${
                   simulate
                     ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/40 dark:bg-emerald-400/15 dark:text-emerald-300'
                     : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'
@@ -573,19 +572,19 @@ export function App() {
               type="button"
               onClick={() => setAuthModalOpen(true)}
               title={user ? `${user.username} · 管理关注主队` : '登录 / 管理关注主队'}
-              className={`relative flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
+              className={`relative flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition active:scale-95 ${
                 user
                   ? 'border-zinc-900/15 bg-zinc-900 text-white hover:bg-zinc-800 dark:border-white/20 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200'
                   : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-white'
               }`}
             >
               <User className="h-3.5 w-3.5" />
-              <span className="max-w-20 truncate">
+              <span className="max-w-24 truncate">
                 {user ? user.username : '登录'}
               </span>
               {favorites.length > 0 && (
                 <span
-                  className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums ${
+                  className={`inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1 text-[11px] font-extrabold tabular-nums ${
                     user
                       ? 'bg-amber-400 text-zinc-950'
                       : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
@@ -600,16 +599,16 @@ export function App() {
               type="button"
               onClick={() => setDark((d) => !d)}
               aria-label="切换深色模式"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200/80 bg-white text-zinc-600 transition hover:text-zinc-900 active:scale-95 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-white"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200/80 bg-white text-zinc-600 transition hover:text-zinc-900 active:scale-95 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-white"
             >
-              {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
           </div>
         </div>
 
         {/* Sub-Strip: DateStrip for NBA, RegionStrip for LOL */}
         {view === 'scores' && (
-          <div className="mx-auto max-w-5xl border-t border-zinc-200/50 px-3 sm:px-6 dark:border-zinc-800/60">
+          <div className="mx-auto max-w-6xl border-t border-zinc-200/50 px-3 sm:px-6 dark:border-zinc-800/60">
             {sport === 'nba' ? (
               <DateStrip
                 selectedDate={selectedDate}
@@ -627,22 +626,22 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-5xl px-4 py-5 sm:px-6 sm:py-6">
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-7">
         {view === 'scores' ? (
-          <div className="space-y-4">
+          <div className="space-y-5">
             {/* Clean Match Summary + Favorites Filter Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 text-[13px] text-zinc-500 dark:text-zinc-400">
               <div className="flex flex-wrap items-center gap-2.5">
                 {liveMatchCount > 0 ? (
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                  <span className="inline-flex items-center gap-2 font-bold text-emerald-600 dark:text-emerald-400">
+                    <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />
                     {liveMatchCount} 场进行中
                     {isNbaUpcomingMode && nbaUpcoming && nbaUpcoming.totalUpcoming > 0
                       ? ` · 接下来 ${nbaUpcoming.totalUpcoming} 场待开赛`
                       : ''}
                   </span>
                 ) : totalMatchCount > 0 ? (
-                  <span className="tabular-nums">
+                  <span className="font-medium tabular-nums">
                     {isNbaUpcomingMode
                       ? `接下来共 ${totalMatchCount} 场待开赛`
                       : sport === 'nba' && selectedDate
@@ -662,9 +661,9 @@ export function App() {
                       onClick={() => {
                         void loadPreviousNbaMatchday();
                       }}
-                      className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-500/18 active:scale-95 dark:border-amber-400/30 dark:text-amber-300"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 transition hover:bg-amber-500/18 active:scale-95 dark:border-amber-400/30 dark:text-amber-300"
                     >
-                      <PlayCircle className="h-3 w-3 text-amber-500" />
+                      <PlayCircle className="h-3.5 w-3.5 text-amber-500" />
                       <span>
                         展开最近完赛 (
                         {
@@ -682,7 +681,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setSelectedDate(null)}
-                    className="text-[11px] font-medium text-zinc-400 underline-offset-2 transition hover:text-zinc-800 hover:underline dark:hover:text-zinc-200"
+                    className="text-xs font-semibold text-zinc-500 underline-offset-2 transition hover:text-zinc-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100"
                   >
                     ← 返回即将进行流
                   </button>
@@ -694,14 +693,14 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setOnlyFavorites((v) => !v)}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold transition ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition ${
                       onlyFavorites
                         ? 'border-amber-400/60 bg-amber-400/15 text-amber-700 dark:border-amber-400/40 dark:text-amber-300'
                         : 'border-zinc-200 bg-white text-zinc-600 hover:border-amber-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'
                     }`}
                   >
                     <Star
-                      className={`h-3 w-3 ${
+                      className={`h-3.5 w-3.5 ${
                         onlyFavorites ? 'fill-amber-400 text-amber-500' : 'text-amber-400'
                       }`}
                     />
@@ -712,9 +711,9 @@ export function App() {
                 <button
                   type="button"
                   onClick={sport === 'nba' ? refreshNba : refreshLol}
-                  className="inline-flex items-center gap-1 text-xs text-zinc-400 transition hover:text-zinc-700 dark:hover:text-zinc-200"
+                  className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold text-zinc-500 transition hover:bg-zinc-200/60 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                 >
-                  <RefreshCw key={lastPulseAt} className="h-3 w-3" />
+                  <RefreshCw key={lastPulseAt} className="h-3.5 w-3.5" />
                   <span>刷新</span>
                 </button>
               </div>
@@ -725,16 +724,16 @@ export function App() {
               selectedDate === null ? (
                 /* ---- Default Mode: Upcoming & Live Multi-Day Stream ---- */
                 nbaLoading && !nbaUpcoming ? (
-                  <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                     {Array.from({ length: 6 }).map((_, i) => (
                       <div
                         key={i}
-                        className="h-44 animate-pulse rounded-2xl border border-zinc-200/60 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
+                        className="h-52 animate-pulse rounded-3xl border border-zinc-200/60 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
                       />
                     ))}
                   </div>
                 ) : nbaError && !nbaUpcoming ? (
-                  <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-600 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
+                  <div className="rounded-3xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-600 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
                     <p>{nbaError}</p>
                     <button
                       type="button"
@@ -771,16 +770,16 @@ export function App() {
                 )
               ) : /* ---- Retained Single-Date Filter Mode ---- */ nbaLoading &&
                 !nbaBoard ? (
-                <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {Array.from({ length: 6 }).map((_, i) => (
                     <div
                       key={i}
-                      className="h-44 animate-pulse rounded-2xl border border-zinc-200/60 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
+                      className="h-52 animate-pulse rounded-3xl border border-zinc-200/60 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
                     />
                   ))}
                 </div>
               ) : nbaError && !nbaBoard ? (
-                <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-600 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
+                <div className="rounded-3xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-600 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
                   <p>{nbaError}</p>
                   <button
                     type="button"
@@ -792,22 +791,22 @@ export function App() {
                 </div>
               ) : nbaGames.length === 0 ? (
                 <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-200 bg-white/50 py-16 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
-                  <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
+                  <p className="text-base font-bold text-zinc-700 dark:text-zinc-300">
                     {onlyFavorites && rawNbaGames.length > 0
                       ? '该日暂无你关注的 NBA 主队比赛'
                       : '该日无 NBA 比赛安排'}
                   </p>
-                  <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
+                  <p className="mt-1.5 text-xs text-zinc-400 dark:text-zinc-500">
                     {onlyFavorites && rawNbaGames.length > 0
                       ? `当日共有 ${rawNbaGames.length} 场其它球队比赛`
                       : '（如遇感恩节或全明星休赛日，联盟不排比赛）'}
                   </p>
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
                     {onlyFavorites && rawNbaGames.length > 0 ? (
                       <button
                         type="button"
                         onClick={() => setOnlyFavorites(false)}
-                        className="rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
+                        className="rounded-full bg-zinc-900 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
                       >
                         查看当日全部比赛
                       </button>
@@ -816,21 +815,21 @@ export function App() {
                         <button
                           type="button"
                           onClick={() => setSelectedDate(null)}
-                          className="rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
+                          className="rounded-full bg-zinc-900 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
                         >
                           查看即将进行赛程
                         </button>
                         <button
                           type="button"
                           onClick={() => setSelectedDate(addDays(selectedDate, -1))}
-                          className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                          className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
                         >
                           ← 看前一天
                         </button>
                         <button
                           type="button"
                           onClick={() => setSelectedDate(addDays(selectedDate, 1))}
-                          className="rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                          className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
                         >
                           看后一天 →
                         </button>
@@ -844,7 +843,7 @@ export function App() {
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.18 }}
-                  className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3"
+                  className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
                 >
                   {nbaGames.map((g) => (
                     <GameCard
@@ -864,16 +863,16 @@ export function App() {
               )
             ) : /* ==================== LOL SCORES VIEW ==================== */ lolLoading &&
               !lolSched ? (
-              <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {Array.from({ length: 6 }).map((_, i) => (
                   <div
                     key={i}
-                    className="h-48 animate-pulse rounded-2xl border border-zinc-200/60 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
+                    className="h-52 animate-pulse rounded-3xl border border-zinc-200/60 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
                   />
                 ))}
               </div>
             ) : lolError && !lolSched ? (
-              <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-600 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
+              <div className="rounded-3xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-600 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
                 <p>{lolError}</p>
                 <button
                   type="button"
@@ -885,7 +884,7 @@ export function App() {
               </div>
             ) : lolGrouped.totalShown === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-200 bg-white/50 py-16 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
-                <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
+                <p className="text-base font-bold text-zinc-700 dark:text-zinc-300">
                   {onlyFavorites && rawLolMatches.length > 0
                     ? '当前赛区列表暂无你关注的战队对局'
                     : '暂无 LOL 赛程数据'}
@@ -894,7 +893,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setOnlyFavorites(false)}
-                    className="mt-4 rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
+                    className="mt-4 rounded-full bg-zinc-900 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
                   >
                     显示全部赛程
                   </button>
@@ -906,15 +905,15 @@ export function App() {
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.18 }}
-                className="space-y-6"
+                className="space-y-7"
               >
                 {lolGrouped.liveList.length > 0 && (
-                  <section className="space-y-2.5">
-                    <div className="flex items-center gap-2 px-0.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                      <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                  <section className="space-y-3">
+                    <div className="flex items-center gap-2 px-0.5 text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                      <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />
                       <span>焦点对局实时进行中</span>
                     </div>
-                    <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                       {lolGrouped.liveList.map((m) => (
                         <LolMatchCard
                           key={m.id}
@@ -932,14 +931,17 @@ export function App() {
                 )}
 
                 {lolGrouped.dateGroups.map((grp) => (
-                  <section key={grp.date} className="space-y-2.5">
-                    <div className="flex items-center gap-2 px-0.5">
-                      <span className="text-xs font-bold text-zinc-700 tabular-nums dark:text-zinc-300">
+                  <section key={grp.date} className="space-y-3">
+                    <div className="flex items-center gap-2.5 px-0.5">
+                      <span className="text-sm font-extrabold text-zinc-800 tabular-nums dark:text-zinc-200">
                         {grp.label}
                       </span>
-                      <div className="h-px flex-1 bg-zinc-200/70 dark:bg-zinc-800" />
+                      <span className="text-xs font-medium text-zinc-400 tabular-nums dark:text-zinc-500">
+                        {grp.items.length} 场对局
+                      </span>
+                      <div className="h-px flex-1 bg-zinc-200/75 dark:bg-zinc-800" />
                     </div>
-                    <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                       {grp.items.map((m) => (
                         <LolMatchCard
                           key={m.id}
@@ -977,7 +979,7 @@ export function App() {
         )}
       </main>
 
-      <footer className="mx-auto max-w-5xl px-4 py-8 text-center text-[11px] text-zinc-400 dark:text-zinc-600">
+      <footer className="mx-auto max-w-6xl px-4 py-8 text-center text-xs text-zinc-400 dark:text-zinc-600">
         Newsflow Sports
       </footer>
 

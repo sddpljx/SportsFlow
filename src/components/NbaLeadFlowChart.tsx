@@ -72,17 +72,17 @@ export function NbaLeadFlowChart({
   return (
     <div className="space-y-3">
       {/* Storyline Highlight Pills */}
-      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-        <span className="rounded-full border border-zinc-200/80 bg-white px-2.5 py-1 font-semibold tabular-nums text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="rounded-full border border-zinc-200/80 bg-white px-3 py-1 font-bold tabular-nums text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
           最大领先：{away.nameCn} +{summary.maxAwayLead} / {home.nameCn} +
           {summary.maxHomeLead}
         </span>
-        <span className="rounded-full border border-zinc-200/80 bg-white px-2.5 py-1 font-medium tabular-nums text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+        <span className="rounded-full border border-zinc-200/80 bg-white px-3 py-1 font-semibold tabular-nums text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
           {summary.leadChanges} 次交替领先 · {summary.ties} 次平分
         </span>
         {summary.bestRun && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/10 px-2.5 py-1 font-semibold tabular-nums text-amber-700 dark:border-amber-400/35 dark:text-amber-300">
-            <Flame className="h-3 w-3 text-amber-500" />
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/10 px-3 py-1 font-bold tabular-nums text-amber-700 dark:border-amber-400/35 dark:text-amber-300">
+            <Flame className="h-3.5 w-3.5 text-amber-500" />
             <span>
               最强高潮：
               {summary.bestRun.side === 'home' ? home.nameCn : away.nameCn}{' '}
@@ -94,12 +94,12 @@ export function NbaLeadFlowChart({
       </div>
 
       {/* Dual-Area Lead Tracker Chart */}
-      <div className="rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-900/60">
-        <div className="mb-2 flex items-center justify-between gap-2 text-xs">
-          <span className="font-semibold text-zinc-700 dark:text-zinc-200">
+      <div className="rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-4.5 dark:border-zinc-800 dark:bg-zinc-900/60">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[13px]">
+          <span className="font-bold text-zinc-800 dark:text-zinc-100">
             比分分差流向
           </span>
-          <span className="font-bold tabular-nums text-zinc-700 dark:text-zinc-200">
+          <span className="font-extrabold tabular-nums text-zinc-800 dark:text-zinc-100">
             {active.pt.period <= 4
               ? `Q${active.pt.period}`
               : `OT${active.pt.period - 4}`}{' '}
@@ -118,7 +118,7 @@ export function NbaLeadFlowChart({
           </span>
         </div>
 
-        <div className="pointer-events-none flex justify-between text-[10px] font-semibold">
+        <div className="pointer-events-none flex justify-between text-xs font-bold">
           <span style={{ color: homeColor }}>↑ 主队 {home.nameCn} 领先</span>
           <span className="tabular-nums text-zinc-400">+{maxAbsMargin}分</span>
         </div>
@@ -247,9 +247,9 @@ export function NbaLeadFlowChart({
           />
         </svg>
 
-        <div className="pointer-events-none flex justify-between text-[10px] font-semibold">
+        <div className="pointer-events-none flex justify-between text-xs font-bold">
           <span style={{ color: awayColor }}>↓ 客队 {away.nameCn} 领先</span>
-          <div className="flex items-center gap-3 font-medium text-zinc-400 tabular-nums">
+          <div className="flex items-center gap-3 font-semibold text-zinc-400 tabular-nums">
             <span>Q1</span>
             <span>Q2</span>
             <span>Q3</span>

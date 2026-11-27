@@ -35,23 +35,27 @@ export function RollingNumber({
   }, [value]);
 
   if (value === null || Number.isNaN(value)) {
-    return <span className={`tabular-nums text-zinc-300 dark:text-zinc-700 ${className}`}>{placeholder}</span>;
+    return (
+      <span className={`score-display tabular-nums text-zinc-300 dark:text-zinc-700 ${className}`}>
+        {placeholder}
+      </span>
+    );
   }
 
   const digits = String(value).split('');
   const direction = delta >= 0 ? 1 : -1;
 
   return (
-    <span className={`relative inline-flex items-center tabular-nums ${className}`}>
+    <span className={`score-display relative inline-flex items-center tabular-nums ${className}`}>
       <AnimatePresence>
         {showDeltaBadge && flash && delta > 0 && (
           <motion.span
             key={`badge-${value}`}
             initial={{ opacity: 0, y: 6, scale: 0.75 }}
-            animate={{ opacity: 1, y: -12, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.85 }}
+            animate={{ opacity: 1, y: -14, scale: 1 }}
+            exit={{ opacity: 0, y: -22, scale: 0.85 }}
             transition={{ type: 'spring', stiffness: 420, damping: 26 }}
-            className="pointer-events-none absolute -left-7 top-0 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:bg-emerald-400/20 dark:text-emerald-300"
+            className="pointer-events-none absolute -left-8 top-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-extrabold text-emerald-600 dark:bg-emerald-400/20 dark:text-emerald-300"
           >
             +{delta}
           </motion.span>
@@ -59,7 +63,7 @@ export function RollingNumber({
       </AnimatePresence>
 
       <span
-        className={`inline-flex overflow-hidden rounded-md px-0.5 transition-colors duration-500 ${
+        className={`inline-flex overflow-hidden rounded-lg px-0.5 transition-colors duration-500 ${
           flash
             ? 'bg-emerald-500/12 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-300'
             : ''
@@ -76,9 +80,9 @@ export function RollingNumber({
               <AnimatePresence mode="popLayout" initial={false}>
                 <motion.span
                   key={`${placeFromRight}-${digit}`}
-                  initial={{ y: direction * 18, opacity: 0, filter: 'blur(2px)' }}
+                  initial={{ y: direction * 20, opacity: 0, filter: 'blur(2px)' }}
                   animate={{ y: 0, opacity: 1, filter: 'blur(0px)' }}
-                  exit={{ y: direction * -18, opacity: 0, filter: 'blur(2px)' }}
+                  exit={{ y: direction * -20, opacity: 0, filter: 'blur(2px)' }}
                   transition={{
                     type: 'spring',
                     stiffness: 480,

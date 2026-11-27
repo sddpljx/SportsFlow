@@ -8,6 +8,7 @@ import type {
   LolPlayerGameStats,
 } from '../types/lol';
 import { RollingNumber } from './RollingNumber';
+import { LolRoleBadge } from './PositionBadge';
 
 interface LolDetailSheetProps {
   seedMatch: LolMatchCardData | null;
@@ -58,12 +59,12 @@ function ItemRow({
             src={it.iconUrl}
             alt=""
             loading="lazy"
-            className="h-5 w-5 rounded-md border border-zinc-200/60 bg-zinc-900 object-cover sm:h-6 sm:w-6 dark:border-zinc-700"
+            className="h-6 w-6 rounded-lg border border-zinc-200/60 bg-zinc-900 object-cover sm:h-7 sm:w-7 dark:border-zinc-700"
           />
         ) : (
           <div
             key={`empty-${idx}`}
-            className="h-5 w-5 rounded-md bg-zinc-100 sm:h-6 sm:w-6 dark:bg-zinc-800/80"
+            className="h-6 w-6 rounded-lg bg-zinc-100 sm:h-7 sm:w-7 dark:bg-zinc-800/80"
           />
         )
       )}
@@ -84,7 +85,7 @@ function GoldDiffChart({
   if (series.length < 2) return null;
 
   const width = 600;
-  const height = 150;
+  const height = 156;
   const padY = 18;
   const maxAbs = Math.max(
     3000,
@@ -93,7 +94,6 @@ function GoldDiffChart({
 
   const coords = series.map((pt, i) => {
     const x = (i / (series.length - 1)) * width;
-    // Midline = height/2; positive (Blue lead) goes UP, negative (Red lead) goes DOWN
     const norm = pt.goldDiff / maxAbs;
     const y = height / 2 - norm * (height / 2 - padY);
     return { x, y, ...pt };
@@ -108,13 +108,13 @@ function GoldDiffChart({
   const blueAhead = active.goldDiff >= 0;
 
   return (
-    <div className="rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-900/60">
-      <div className="mb-2 flex items-center justify-between text-xs">
-        <span className="font-semibold text-zinc-700 dark:text-zinc-200">
+    <div className="rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-4.5 dark:border-zinc-800 dark:bg-zinc-900/60">
+      <div className="mb-2.5 flex items-center justify-between text-[13px]">
+        <span className="font-bold text-zinc-800 dark:text-zinc-100">
           团队经济差走势
         </span>
         <span
-          className={`font-bold tabular-nums ${
+          className={`font-extrabold tabular-nums ${
             blueAhead
               ? 'text-sky-600 dark:text-sky-400'
               : 'text-rose-600 dark:text-rose-400'
@@ -127,14 +127,14 @@ function GoldDiffChart({
         </span>
       </div>
 
-      <div className="pointer-events-none flex justify-between text-[10px] font-medium text-sky-600/80 dark:text-sky-400/80">
-        <span>蓝色方 {blueCode} 优势</span>
-        <span>+{formatGoldK(maxAbs)}</span>
+      <div className="pointer-events-none flex justify-between text-xs font-semibold text-sky-600/85 dark:text-sky-400/85">
+        <span>↑ 蓝色方 {blueCode} 优势</span>
+        <span className="tabular-nums">+{formatGoldK(maxAbs)}</span>
       </div>
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-36 w-full touch-none overflow-visible"
+        className="h-38 w-full touch-none overflow-visible"
         onMouseMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -156,7 +156,7 @@ function GoldDiffChart({
           d={pathD}
           fill="none"
           stroke={blueAhead ? '#0ea5e9' : '#f43f5e'}
-          strokeWidth={2.75}
+          strokeWidth={2.8}
           strokeLinecap="round"
           strokeLinejoin="round"
           initial={{ pathLength: 0, opacity: 0.4 }}
@@ -167,15 +167,15 @@ function GoldDiffChart({
         <circle
           cx={active.x}
           cy={active.y}
-          r={4.5}
+          r={5}
           fill={blueAhead ? '#0ea5e9' : '#f43f5e'}
           className="stroke-white stroke-2 dark:stroke-zinc-900"
         />
       </svg>
 
-      <div className="pointer-events-none flex justify-between text-[10px] font-medium text-rose-600/80 dark:text-rose-400/80">
-        <span>红色方 {redCode} 优势</span>
-        <span>
+      <div className="pointer-events-none flex justify-between text-xs font-semibold text-rose-600/85 dark:text-rose-400/85">
+        <span>↓ 红色方 {redCode} 优势</span>
+        <span className="tabular-nums">
           {coords[0].minuteLabel} → {coords[coords.length - 1].minuteLabel}
         </span>
       </div>
@@ -193,124 +193,151 @@ function LaneMatchupRow({
   const diff = blueP.totalGold - redP.totalGold;
   const diffAbs = Math.abs(diff);
   const diffText = diffAbs < 100 ? '均势' : `+${(diffAbs / 1000).toFixed(1)}k`;
+  const totalLaneGold = Math.max(1, blueP.totalGold + redP.totalGold);
+  const blueShare = Math.round((blueP.totalGold / totalLaneGold) * 100);
 
   return (
-    <div className="rounded-2xl border border-zinc-200/75 bg-white p-3 transition-colors hover:border-zinc-300/80 sm:p-3.5 dark:border-zinc-800 dark:bg-zinc-900">
-      {/* Desktop & Mobile Unified Clean 2-Side Grid */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_76px_1fr] md:items-center">
+    <div className="rounded-2xl border border-zinc-200/80 bg-white p-3.5 transition-colors hover:border-zinc-300/90 sm:p-4 dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-[1fr_120px_1fr] md:items-center">
         {/* Blue Player */}
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <div className="relative shrink-0">
               <img
                 src={blueP.championAvatar}
                 alt={blueP.championNameCn}
-                className="h-10 w-10 rounded-xl object-cover ring-2 ring-sky-500/40"
+                className="h-12 w-12 rounded-2xl object-cover ring-2 ring-sky-500/45"
               />
-              <span className="absolute -bottom-1 -right-1 rounded-md bg-zinc-900 px-1 text-[9px] font-bold text-white tabular-nums">
-                {blueP.level}
+              <span className="absolute -bottom-1 -right-1 rounded-md bg-zinc-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white tabular-nums ring-1 ring-white/20">
+                Lv.{blueP.level}
               </span>
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate text-xs font-bold text-zinc-900 sm:text-sm dark:text-white">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="truncate text-sm font-extrabold text-zinc-900 sm:text-[15px] dark:text-white">
                   {blueP.displayName}
                 </span>
-                <span className="truncate text-[11px] text-zinc-400">
+                <span className="truncate rounded-md bg-zinc-100 px-1.5 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                   {blueP.championNameCn}
                 </span>
               </div>
-              <div className="mt-0.5 flex items-center gap-2 text-[11px] tabular-nums">
-                <span className="font-bold text-zinc-800 dark:text-zinc-200">
-                  {blueP.kills}/{blueP.deaths}/{blueP.assists}
+              <div className="mt-1 flex items-center gap-2.5 text-xs tabular-nums sm:text-[13px]">
+                <span className="font-black text-zinc-900 dark:text-zinc-100">
+                  {blueP.kills} / {blueP.deaths} / {blueP.assists}
                 </span>
-                <span className="text-zinc-400">{blueP.creepScore}刀</span>
-                <span className="font-semibold text-sky-600 dark:text-sky-400">
+                <span className="font-medium text-zinc-500 dark:text-zinc-400">
+                  {blueP.creepScore} 刀
+                </span>
+                <span className="font-extrabold text-sky-600 dark:text-sky-400">
                   {formatGoldK(blueP.totalGold)}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex flex-col items-end gap-1">
+          <div className="flex flex-col items-end gap-1.5">
             <ItemRow items={blueP.items} align="right" />
-            {blueP.damageShare > 0 && (
-              <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 tabular-nums">
-                <span>伤害 {blueP.damageShare.toFixed(0)}%</span>
-                <div className="h-1 w-14 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-                  <div
-                    style={{ width: `${Math.min(100, blueP.damageShare * 2.2)}%` }}
-                    className="h-full bg-sky-500"
-                  />
-                </div>
+            {(blueP.damageShare > 0 || blueP.killParticipation > 0) && (
+              <div className="flex items-center gap-2 text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
+                {blueP.killParticipation > 0 && (
+                  <span>参团 {blueP.killParticipation.toFixed(0)}%</span>
+                )}
+                {blueP.damageShare > 0 && (
+                  <>
+                    <span>伤害 {blueP.damageShare.toFixed(0)}%</span>
+                    <div className="h-1.5 w-14 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                      <div
+                        style={{ width: `${Math.min(100, blueP.damageShare * 2.2)}%` }}
+                        className="h-full rounded-full bg-sky-500"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
             )}
           </div>
         </div>
 
-        {/* Center Role & Gold Lead Pill */}
-        <div className="flex items-center justify-between border-y border-dashed border-zinc-100 py-1 md:flex-col md:justify-center md:border-y-0 md:py-0 dark:border-zinc-800">
-          <span className="text-[11px] font-bold text-zinc-400 dark:text-zinc-500">
-            {blueP.roleCn}对位
-          </span>
-          <span
-            className={`mt-0.5 rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
-              diff > 150
-                ? 'bg-sky-500/12 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300'
-                : diff < -150
-                ? 'bg-rose-500/12 text-rose-600 dark:bg-rose-400/15 dark:text-rose-300'
-                : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
-            }`}
-          >
-            {diff > 150 ? `蓝 ${diffText}` : diff < -150 ? `红 ${diffText}` : '均势'}
-          </span>
+        {/* Center Role Emblem & Gold Duel Pill */}
+        <div className="flex items-center justify-between gap-2 border-y border-dashed border-zinc-100 py-1.5 md:flex-col md:justify-center md:gap-1.5 md:border-y-0 md:py-0 dark:border-zinc-800">
+          <LolRoleBadge role={blueP.role} roleCn={blueP.roleCn} />
+
+          <div className="flex items-center gap-2 md:w-full md:flex-col md:gap-1">
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums whitespace-nowrap ${
+                diff > 150
+                  ? 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/16 dark:text-sky-300'
+                  : diff < -150
+                  ? 'bg-rose-500/12 text-rose-600 dark:bg-rose-400/16 dark:text-rose-300'
+                  : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
+              }`}
+            >
+              {diff > 150 ? `蓝 ${diffText}` : diff < -150 ? `红 ${diffText}` : '对位均势'}
+            </span>
+            <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-zinc-100 md:flex dark:bg-zinc-800">
+              <div style={{ width: `${blueShare}%` }} className="h-full bg-sky-500" />
+              <div
+                style={{ width: `${100 - blueShare}%` }}
+                className="h-full bg-rose-500"
+              />
+            </div>
+          </div>
         </div>
 
         {/* Red Player */}
-        <div className="flex items-center justify-between gap-2.5 md:flex-row-reverse">
-          <div className="flex min-w-0 items-center gap-2.5 md:flex-row-reverse md:text-right">
+        <div className="flex flex-wrap items-center justify-between gap-3 md:flex-row-reverse">
+          <div className="flex min-w-0 items-center gap-3 md:flex-row-reverse md:text-right">
             <div className="relative shrink-0">
               <img
                 src={redP.championAvatar}
                 alt={redP.championNameCn}
-                className="h-10 w-10 rounded-xl object-cover ring-2 ring-rose-500/40"
+                className="h-12 w-12 rounded-2xl object-cover ring-2 ring-rose-500/45"
               />
-              <span className="absolute -bottom-1 -left-1 rounded-md bg-zinc-900 px-1 text-[9px] font-bold text-white tabular-nums">
-                {redP.level}
+              <span className="absolute -bottom-1 -left-1 rounded-md bg-zinc-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white tabular-nums ring-1 ring-white/20">
+                Lv.{redP.level}
               </span>
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 md:justify-end">
-                <span className="truncate text-xs font-bold text-zinc-900 sm:text-sm dark:text-white">
+              <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
+                <span className="truncate text-sm font-extrabold text-zinc-900 sm:text-[15px] dark:text-white">
                   {redP.displayName}
                 </span>
-                <span className="truncate text-[11px] text-zinc-400">
+                <span className="truncate rounded-md bg-zinc-100 px-1.5 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                   {redP.championNameCn}
                 </span>
               </div>
-              <div className="mt-0.5 flex items-center gap-2 text-[11px] tabular-nums md:justify-end">
-                <span className="font-bold text-zinc-800 dark:text-zinc-200">
-                  {redP.kills}/{redP.deaths}/{redP.assists}
+              <div className="mt-1 flex items-center gap-2.5 text-xs tabular-nums sm:text-[13px] md:justify-end">
+                <span className="font-black text-zinc-900 dark:text-zinc-100">
+                  {redP.kills} / {redP.deaths} / {redP.assists}
                 </span>
-                <span className="text-zinc-400">{redP.creepScore}刀</span>
-                <span className="font-semibold text-rose-600 dark:text-rose-400">
+                <span className="font-medium text-zinc-500 dark:text-zinc-400">
+                  {redP.creepScore} 刀
+                </span>
+                <span className="font-extrabold text-rose-600 dark:text-rose-400">
                   {formatGoldK(redP.totalGold)}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex flex-col items-end gap-1 md:items-start">
+          <div className="flex flex-col items-end gap-1.5 md:items-start">
             <ItemRow items={redP.items} align="left" />
-            {redP.damageShare > 0 && (
-              <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 tabular-nums">
-                <div className="h-1 w-14 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-                  <div
-                    style={{ width: `${Math.min(100, redP.damageShare * 2.2)}%` }}
-                    className="ml-auto h-full bg-rose-500"
-                  />
-                </div>
-                <span>伤害 {redP.damageShare.toFixed(0)}%</span>
+            {(redP.damageShare > 0 || redP.killParticipation > 0) && (
+              <div className="flex items-center gap-2 text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
+                {redP.damageShare > 0 && (
+                  <>
+                    <div className="h-1.5 w-14 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                      <div
+                        style={{ width: `${Math.min(100, redP.damageShare * 2.2)}%` }}
+                        className="ml-auto h-full rounded-full bg-rose-500"
+                      />
+                    </div>
+                    <span>伤害 {redP.damageShare.toFixed(0)}%</span>
+                  </>
+                )}
+                {redP.killParticipation > 0 && (
+                  <span>参团 {redP.killParticipation.toFixed(0)}%</span>
+                )}
               </div>
             )}
           </div>
@@ -366,13 +393,13 @@ export function LolDetailSheet({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/45 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
           />
 
           <motion.div
-            initial={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.94, y: 16 }}
+            initial={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.95, y: 16 }}
             animate={isMobile ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
-            exit={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.95, y: 12 }}
+            exit={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 12 }}
             transition={{ type: 'spring', stiffness: 400, damping: 36 }}
             drag={isMobile ? 'y' : false}
             dragConstraints={{ top: 0, bottom: 0 }}
@@ -382,7 +409,7 @@ export function LolDetailSheet({
                 onClose();
               }
             }}
-            className="relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-zinc-200/80 bg-white shadow-2xl md:max-h-[88vh] md:max-w-4xl md:rounded-3xl dark:border-zinc-800 dark:bg-zinc-900"
+            className="relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-zinc-200/80 bg-white shadow-2xl md:max-h-[90vh] md:max-w-4xl lg:max-w-[980px] md:rounded-3xl dark:border-zinc-800 dark:bg-zinc-900"
           >
             {isMobile && (
               <div className="flex justify-center pt-2.5 pb-1">
@@ -391,18 +418,26 @@ export function LolDetailSheet({
             )}
 
             {/* Series Header */}
-            <div className="relative border-b border-zinc-100 px-5 pt-3 pb-4 md:px-6 md:pt-5 dark:border-zinc-800">
+            <div className="relative overflow-hidden border-b border-zinc-100 px-5 pt-3.5 pb-4 md:px-6 md:pt-5 dark:border-zinc-800">
+              <div
+                className="pointer-events-none absolute inset-x-0 top-0 h-28 opacity-[0.06] dark:opacity-[0.11]"
+                style={{
+                  background:
+                    'linear-gradient(90deg, #0ea5e9 0%, transparent 50%, #f43f5e 100%)',
+                }}
+              />
+
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="关闭详情"
-                className="absolute right-4 top-3.5 flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
+                className="absolute right-4 top-3.5 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
 
-              <div className="flex items-center justify-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                <span className="font-bold text-zinc-800 dark:text-zinc-200">
+              <div className="relative flex items-center justify-center gap-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                <span className="rounded-lg bg-zinc-900 px-2.5 py-0.5 font-extrabold text-white dark:bg-zinc-800 dark:text-zinc-100">
                   {match.leagueName}
                 </span>
                 {match.blockName && (
@@ -412,12 +447,12 @@ export function LolDetailSheet({
                   </>
                 )}
                 <span>·</span>
-                <span>BO{match.bestOf}</span>
+                <span className="font-bold">BO{match.bestOf}</span>
               </div>
 
-              <div className="mt-3 grid grid-cols-3 items-center gap-2">
+              <div className="relative mt-3.5 grid grid-cols-3 items-center gap-2">
                 <div className="flex flex-col items-center text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-900 p-2 ring-1 ring-black/10 md:h-14 md:w-14 dark:bg-zinc-800 dark:ring-white/10">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-zinc-900 p-2.5 ring-1 ring-black/10 md:h-16 md:w-16 dark:bg-zinc-800 dark:ring-white/10">
                     {match.teamA.logo && (
                       <img
                         src={match.teamA.logo}
@@ -426,31 +461,33 @@ export function LolDetailSheet({
                       />
                     )}
                   </div>
-                  <span className="mt-1.5 text-sm font-bold text-zinc-900 dark:text-white">
+                  <span className="mt-2 text-base font-extrabold text-zinc-900 dark:text-white">
                     {match.teamA.code}
                   </span>
-                  <span className="max-w-[120px] truncate text-[11px] text-zinc-400">
+                  <span className="max-w-[140px] truncate text-xs font-medium text-zinc-500 dark:text-zinc-400">
                     {match.teamA.name}
                   </span>
                 </div>
 
                 <div className="flex flex-col items-center justify-center">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 sm:gap-4">
                     <RollingNumber
                       value={match.teamA.gameWins}
-                      className="text-3xl font-extrabold tracking-tight md:text-4xl"
+                      className="text-4xl font-black sm:text-5xl"
                     />
-                    <span className="text-lg font-light text-zinc-300 dark:text-zinc-600">:</span>
+                    <span className="text-2xl font-light text-zinc-300 dark:text-zinc-600">
+                      :
+                    </span>
                     <RollingNumber
                       value={match.teamB.gameWins}
-                      className="text-3xl font-extrabold tracking-tight md:text-4xl"
+                      className="text-4xl font-black sm:text-5xl"
                     />
                   </div>
                   <span
-                    className={`mt-1 text-xs font-medium tabular-nums ${
+                    className={`mt-1.5 text-xs font-bold tabular-nums ${
                       match.state === 'inProgress'
                         ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-zinc-400'
+                        : 'text-zinc-500 dark:text-zinc-400'
                     }`}
                   >
                     {match.statusText}
@@ -458,7 +495,7 @@ export function LolDetailSheet({
                 </div>
 
                 <div className="flex flex-col items-center text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-900 p-2 ring-1 ring-black/10 md:h-14 md:w-14 dark:bg-zinc-800 dark:ring-white/10">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-zinc-900 p-2.5 ring-1 ring-black/10 md:h-16 md:w-16 dark:bg-zinc-800 dark:ring-white/10">
                     {match.teamB.logo && (
                       <img
                         src={match.teamB.logo}
@@ -467,18 +504,18 @@ export function LolDetailSheet({
                       />
                     )}
                   </div>
-                  <span className="mt-1.5 text-sm font-bold text-zinc-900 dark:text-white">
+                  <span className="mt-2 text-base font-extrabold text-zinc-900 dark:text-white">
                     {match.teamB.code}
                   </span>
-                  <span className="max-w-[120px] truncate text-[11px] text-zinc-400">
+                  <span className="max-w-[140px] truncate text-xs font-medium text-zinc-500 dark:text-zinc-400">
                     {match.teamB.name}
                   </span>
                 </div>
               </div>
 
               {/* Game Number Switcher + Sub-View Tabs */}
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
-                <div className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
+              <div className="relative mt-4 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-2xl bg-zinc-100 p-1 dark:bg-zinc-800">
                   {(detail?.gamesNav ?? []).map((g) => {
                     const playable = g.state === 'completed' || g.state === 'inProgress';
                     const active = currentGameNum === g.number;
@@ -488,7 +525,7 @@ export function LolDetailSheet({
                         type="button"
                         disabled={!playable}
                         onClick={() => onSelectGameNum(g.number)}
-                        className={`relative rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                        className={`relative rounded-xl px-3.5 py-1.5 text-[13px] font-bold transition-colors whitespace-nowrap ${
                           active
                             ? 'text-zinc-900 dark:text-white'
                             : playable
@@ -500,7 +537,7 @@ export function LolDetailSheet({
                           <motion.div
                             layoutId="lol-game-num-tab"
                             transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-                            className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
+                            className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
                           />
                         )}
                         <span className="relative z-10">第 {g.number} 局</span>
@@ -509,7 +546,7 @@ export function LolDetailSheet({
                   })}
                 </div>
 
-                <div className="inline-flex rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
+                <div className="inline-flex rounded-2xl bg-zinc-100 p-1 dark:bg-zinc-800">
                   {[
                     { id: 'lanes' as const, label: '分路对位 & 出装', icon: Swords },
                     { id: 'gold' as const, label: '经济走势 & 资源', icon: Activity },
@@ -521,7 +558,7 @@ export function LolDetailSheet({
                         key={item.id}
                         type="button"
                         onClick={() => setTab(item.id)}
-                        className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
+                        className={`relative flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[13px] font-bold transition-colors ${
                           active
                             ? 'text-zinc-900 dark:text-white'
                             : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -531,10 +568,10 @@ export function LolDetailSheet({
                           <motion.div
                             layoutId="lol-detail-view-tab"
                             transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-                            className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
+                            className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
                           />
                         )}
-                        <Icon className="relative z-10 h-3.5 w-3.5" />
+                        <Icon className="relative z-10 h-4 w-4" />
                         <span className="relative z-10">{item.label}</span>
                       </button>
                     );
@@ -550,7 +587,7 @@ export function LolDetailSheet({
                   {Array.from({ length: 5 }).map((_, i) => (
                     <div
                       key={i}
-                      className="h-16 animate-pulse rounded-2xl bg-zinc-100 dark:bg-zinc-800/70"
+                      className="h-20 animate-pulse rounded-2xl bg-zinc-100 dark:bg-zinc-800/70"
                     />
                   ))}
                 </div>
@@ -563,35 +600,35 @@ export function LolDetailSheet({
               ) : (
                 <div className="space-y-4">
                   {/* Blue vs Red Game Header Strip */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-zinc-100/80 px-4 py-2.5 text-xs tabular-nums dark:bg-zinc-800/70">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl bg-zinc-100/85 px-4 py-3 text-[13px] tabular-nums dark:bg-zinc-800/75">
                     <div className="flex items-center gap-3">
-                      <span className="rounded-md bg-sky-500/15 px-2 py-0.5 font-bold text-sky-700 dark:text-sky-300">
+                      <span className="rounded-lg bg-sky-500/15 px-2.5 py-1 text-xs font-extrabold text-sky-700 dark:text-sky-300">
                         蓝色方 · {activeGame.blueTeam.code}
                       </span>
-                      <span className="font-semibold text-zinc-700 dark:text-zinc-200">
-                        {activeGame.blueTeam.totalKills} 杀 ·{' '}
+                      <span className="font-extrabold text-zinc-800 dark:text-zinc-100">
+                        {activeGame.blueTeam.totalKills} 击杀 ·{' '}
                         {formatGoldK(activeGame.blueTeam.totalGold)}
                       </span>
                     </div>
 
-                    <div className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
+                    <div className="text-xs font-bold text-zinc-500 dark:text-zinc-400">
                       游戏时长 {activeGame.durationText}
-                      {activeGame.patchVersion ? ` · v${activeGame.patchVersion}` : ''}
+                      {activeGame.patchVersion ? ` · 版本 v${activeGame.patchVersion}` : ''}
                     </div>
 
                     <div className="flex items-center gap-3">
-                      <span className="font-semibold text-zinc-700 dark:text-zinc-200">
+                      <span className="font-extrabold text-zinc-800 dark:text-zinc-100">
                         {formatGoldK(activeGame.redTeam.totalGold)} ·{' '}
-                        {activeGame.redTeam.totalKills} 杀
+                        {activeGame.redTeam.totalKills} 击杀
                       </span>
-                      <span className="rounded-md bg-rose-500/15 px-2 py-0.5 font-bold text-rose-700 dark:text-rose-300">
+                      <span className="rounded-lg bg-rose-500/15 px-2.5 py-1 text-xs font-extrabold text-rose-700 dark:text-rose-300">
                         红色方 · {activeGame.redTeam.code}
                       </span>
                     </div>
                   </div>
 
                   {tab === 'lanes' ? (
-                    <div className="space-y-2.5">
+                    <div className="space-y-3">
                       {activeGame.blueTeam.players.map((bp, idx) => {
                         const rp = activeGame.redTeam.players[idx];
                         if (!rp) return null;
@@ -606,17 +643,17 @@ export function LolDetailSheet({
                         redCode={activeGame.redTeam.code}
                       />
 
-                      <div className="space-y-3 rounded-2xl border border-zinc-200/80 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center justify-between text-xs font-semibold text-zinc-500">
+                      <div className="space-y-3.5 rounded-2xl border border-zinc-200/80 bg-white p-4.5 dark:border-zinc-800 dark:bg-zinc-900">
+                        <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5 text-[13px] font-extrabold text-zinc-500 dark:border-zinc-800">
                           <span className="text-sky-600 dark:text-sky-400">
-                            {activeGame.blueTeam.code}（蓝）
+                            {activeGame.blueTeam.code}（蓝色方）
                           </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Shield className="h-3.5 w-3.5" />
-                            峡谷资源控制
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-500 dark:text-zinc-400">
+                            <Shield className="h-4 w-4" />
+                            峡谷资源控制对比
                           </span>
                           <span className="text-rose-600 dark:text-rose-400">
-                            {activeGame.redTeam.code}（红）
+                            {activeGame.redTeam.code}（红色方）
                           </span>
                         </div>
 
@@ -670,17 +707,19 @@ export function LolDetailSheet({
                               ? 50
                               : Math.round((row.bVal / total) * 100);
                           return (
-                            <div key={row.label} className="space-y-1">
-                              <div className="flex justify-between text-xs tabular-nums">
-                                <span className="font-bold text-zinc-900 dark:text-white">
+                            <div key={row.label} className="space-y-1.5">
+                              <div className="flex justify-between text-[13px] tabular-nums sm:text-sm">
+                                <span className="font-extrabold text-zinc-900 dark:text-white">
                                   {row.bDisp}
                                 </span>
-                                <span className="text-[11px] text-zinc-400">{row.label}</span>
-                                <span className="font-bold text-zinc-900 dark:text-white">
+                                <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                                  {row.label}
+                                </span>
+                                <span className="font-extrabold text-zinc-900 dark:text-white">
                                   {row.rDisp}
                                 </span>
                               </div>
-                              <div className="flex h-1.5 gap-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                              <div className="flex h-2 gap-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
                                 <div
                                   style={{ width: `${bPct}%` }}
                                   className="h-full rounded-l-full bg-sky-500"

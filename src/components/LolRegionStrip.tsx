@@ -18,8 +18,8 @@ export function LolRegionStrip({
   onSelectRegion,
 }: LolRegionStripProps) {
   return (
-    <div className="flex items-center justify-between gap-3 py-2">
-      <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto px-0.5">
+    <div className="flex items-center justify-between gap-3 py-2.5">
+      <div className="no-scrollbar flex flex-1 items-center gap-2 overflow-x-auto px-0.5">
         {REGIONS.map((item) => {
           const active = region === item.id;
           return (
@@ -27,7 +27,7 @@ export function LolRegionStrip({
               key={item.id}
               type="button"
               onClick={() => onSelectRegion(item.id)}
-              className={`relative flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-1.5 text-left transition-colors select-none ${
+              className={`relative flex shrink-0 items-center gap-2 rounded-2xl px-4 py-2 text-left transition-colors select-none ${
                 active
                   ? 'text-zinc-950 dark:text-white'
                   : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -37,13 +37,13 @@ export function LolRegionStrip({
                 <motion.div
                   layoutId="lol-region-pill"
                   transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-                  className="absolute inset-0 rounded-xl bg-white shadow-xs ring-1 ring-zinc-200/90 dark:bg-zinc-800/95 dark:ring-zinc-700/80"
+                  className="absolute inset-0 rounded-2xl bg-white shadow-xs ring-1 ring-zinc-200/90 dark:bg-zinc-800/95 dark:ring-zinc-700/80"
                 />
               )}
-              <span className="relative z-10 text-xs font-bold tracking-tight">
+              <span className="relative z-10 text-[13px] font-extrabold tracking-tight">
                 {item.label}
               </span>
-              <span className="relative z-10 hidden text-[11px] text-zinc-400 sm:inline dark:text-zinc-500">
+              <span className="relative z-10 hidden text-xs font-medium text-zinc-400 sm:inline dark:text-zinc-500">
                 {item.sub}
               </span>
             </button>

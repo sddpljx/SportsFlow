@@ -85,7 +85,6 @@ export function NbaUpcomingTimeline({
     setPullRatio(val);
   };
 
-  // Zero-jump synchronous scroll compensation + smooth glide reveal when prepending history above!
   useLayoutEffect(() => {
     if (historyBlocks.length > prevHistoryCountRef.current) {
       const snap = scrollSnapRef.current;
@@ -117,7 +116,6 @@ export function NbaUpcomingTimeline({
     prevHistoryCountRef.current = historyBlocks.length;
   }, [historyBlocks.length, scrollSnapRef]);
 
-  // Track whether user is scrolled deep inside historical section to show floating "Back to Upcoming" pill
   useEffect(() => {
     if (historyBlocks.length === 0) {
       setShowJumpToUpcoming(false);
@@ -134,7 +132,6 @@ export function NbaUpcomingTimeline({
     return () => window.removeEventListener('scroll', checkAnchor);
   }, [historyBlocks.length]);
 
-  // Desktop Wheel / Trackpad Upward Overscroll + Mobile Touch Pull-at-Top Listener
   useEffect(() => {
     const isModalLocked = () => document.body.style.overflow === 'hidden';
 
@@ -278,7 +275,7 @@ export function NbaUpcomingTimeline({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       {/* 1. Top Overscroll / Pull-to-Load History Bar */}
       {hasMoreHistory && (
         <div
@@ -294,13 +291,12 @@ export function NbaUpcomingTimeline({
               cooldownUntilRef.current = Date.now() + 900;
               void onLoadPreviousMatchday();
             }}
-            className={`group relative inline-flex items-center gap-2 overflow-hidden rounded-full border px-4 py-1.5 text-xs font-medium transition active:scale-95 ${
+            className={`group relative inline-flex items-center gap-2 overflow-hidden rounded-full border px-4 py-2 text-xs font-semibold transition active:scale-95 ${
               pullRatio >= 0.85
                 ? 'border-amber-400/70 bg-amber-500/15 text-amber-700 shadow-xs dark:border-amber-400/50 dark:text-amber-300'
-                : 'border-zinc-200/85 bg-white/90 text-zinc-500 hover:border-zinc-300 hover:text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-400 dark:hover:text-zinc-200'
+                : 'border-zinc-200/85 bg-white/95 text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/95 dark:text-zinc-300 dark:hover:text-white'
             }`}
           >
-            {/* Dynamic Pull Progress Fill */}
             {pullRatio > 0.04 && !loadingHistory && (
               <span
                 style={{ width: `${Math.round(pullRatio * 100)}%` }}
@@ -310,7 +306,7 @@ export function NbaUpcomingTimeline({
 
             {loadingHistory ? (
               <>
-                <Loader2 className="relative z-10 h-3.5 w-3.5 animate-spin text-amber-500" />
+                <Loader2 className="relative z-10 h-4 w-4 animate-spin text-amber-500" />
                 <span className="relative z-10">
                   正在加载 {hintDateLabel} 历史赛果...
                 </span>
@@ -322,7 +318,7 @@ export function NbaUpcomingTimeline({
                     transform:
                       pullRatio > 0.85 ? 'rotate(180deg)' : 'rotate(0deg)',
                   }}
-                  className="relative z-10 h-3.5 w-3.5 text-amber-500 transition-transform duration-200 group-hover:-translate-y-0.5"
+                  className="relative z-10 h-4 w-4 text-amber-500 transition-transform duration-200 group-hover:-translate-y-0.5"
                 />
                 <span className="relative z-10">
                   {pullRatio >= 0.85
@@ -339,33 +335,33 @@ export function NbaUpcomingTimeline({
 
       {/* 2. Prepended Historical Matchdays (Chronological: Oldest -> Newest) */}
       {formattedHistory.map((grp) => (
-        <section key={`hist-${grp.date}`} className="space-y-2.5">
-          <div className="flex items-center gap-2.5 px-0.5">
-            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/12 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
-              <History className="h-3 w-3" />
+        <section key={`hist-${grp.date}`} className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2.5 px-0.5">
+            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/14 px-2.5 py-1 text-xs font-bold text-amber-700 dark:bg-amber-400/16 dark:text-amber-300">
+              <History className="h-3.5 w-3.5" />
               <span>{grp.meta.relative}</span>
             </span>
-            <span className="text-xs font-bold text-zinc-800 tabular-nums dark:text-zinc-200">
+            <span className="text-sm font-extrabold text-zinc-900 tabular-nums dark:text-zinc-100">
               {grp.meta.monthDay}
             </span>
-            <span className="text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
+            <span className="text-xs font-medium text-zinc-500 tabular-nums dark:text-zinc-400">
               已完赛 · {grp.items.length} 场可看回放
             </span>
             {grp.thrillCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/12 px-2 py-0.5 text-[10px] font-bold text-orange-600 tabular-nums dark:bg-orange-400/15 dark:text-amber-300">
-                <Flame className="h-2.5 w-2.5" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/12 px-2.5 py-0.5 text-xs font-bold text-orange-600 tabular-nums dark:bg-orange-400/15 dark:text-amber-300">
+                <Flame className="h-3 w-3" />
                 <span>{grp.thrillCount} 场高能对决</span>
               </span>
             )}
-            <div className="h-px flex-1 bg-zinc-200/70 dark:bg-zinc-800" />
+            <div className="h-px flex-1 bg-zinc-200/75 dark:bg-zinc-800" />
           </div>
 
           {grp.items.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-200/80 bg-white/40 py-6 text-center text-xs text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/30">
+            <div className="rounded-3xl border border-dashed border-zinc-200/80 bg-white/40 py-8 text-center text-xs font-medium text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-400">
               该日共 {grp.rawCount} 场完赛，暂无你关注的主队
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               {grp.items.map((g) => (
                 <GameCard
                   key={g.id}
@@ -388,13 +384,13 @@ export function NbaUpcomingTimeline({
         {historyBlocks.length > 0 && (
           <div className="flex items-center gap-3 py-1">
             <div className="h-px flex-1 bg-gradient-to-r from-transparent via-emerald-500/40 to-emerald-500/40" />
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/12 dark:text-emerald-300">
-              <ArrowDown className="h-3 w-3" />
+            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-bold text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/12 dark:text-emerald-300">
+              <ArrowDown className="h-3.5 w-3.5" />
               <span>接下来要进行的比赛</span>
               <button
                 type="button"
                 onClick={onClearHistory}
-                className="ml-1 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 transition hover:text-zinc-900 dark:bg-zinc-900/80 dark:text-zinc-300 dark:hover:text-white"
+                className="ml-1 rounded-full bg-white/90 px-2.5 py-0.5 text-xs font-semibold text-zinc-600 transition hover:text-zinc-900 dark:bg-zinc-900/90 dark:text-zinc-300 dark:hover:text-white"
               >
                 收起历史 ({historyBlocks.length}天)
               </button>
@@ -406,8 +402,8 @@ export function NbaUpcomingTimeline({
 
       {/* 4. Live & Upcoming Stream */}
       {!hasUpcomingContent ? (
-        <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-200 bg-white/50 py-14 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
-          <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
+        <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-200 bg-white/50 py-16 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
+          <p className="text-sm font-bold text-zinc-700 dark:text-zinc-300">
             {onlyFavorites && rawUpcomingTotal > 0
               ? '近期赛程中暂无你关注的 NBA 主队比赛'
               : '近期暂无待开赛的 NBA 赛程'}
@@ -416,21 +412,21 @@ export function NbaUpcomingTimeline({
             <button
               type="button"
               onClick={onDisableFavoritesFilter}
-              className="mt-4 rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
+              className="mt-4 rounded-full bg-zinc-900 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
             >
               查看全部近期比赛
             </button>
           )}
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-7">
           {liveList.length > 0 && (
-            <section className="space-y-2.5">
-              <div className="flex items-center gap-2 px-0.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+            <section className="space-y-3">
+              <div className="flex items-center gap-2 px-0.5 text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />
                 <span>正在直播 · 实时文字流与胜率追踪</span>
               </div>
-              <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {liveList.map((g) => (
                   <GameCard
                     key={g.id}
@@ -448,10 +444,10 @@ export function NbaUpcomingTimeline({
           )}
 
           {upcomingDateGroups.map((grp) => (
-            <section key={grp.date} className="space-y-2.5">
+            <section key={grp.date} className="space-y-3">
               <div className="flex items-center gap-2.5 px-0.5">
                 <span
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
                     grp.meta.isToday
                       ? 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
                       : 'bg-zinc-200/80 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
@@ -459,15 +455,15 @@ export function NbaUpcomingTimeline({
                 >
                   {grp.meta.relative}
                 </span>
-                <span className="text-xs font-bold text-zinc-800 tabular-nums dark:text-zinc-200">
+                <span className="text-sm font-extrabold text-zinc-900 tabular-nums dark:text-zinc-100">
                   {grp.meta.monthDay}
                 </span>
-                <span className="text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
+                <span className="text-xs font-medium text-zinc-500 tabular-nums dark:text-zinc-400">
                   {grp.meta.weekday} · {grp.items.length} 场
                 </span>
-                <div className="h-px flex-1 bg-zinc-200/70 dark:bg-zinc-800" />
+                <div className="h-px flex-1 bg-zinc-200/75 dark:bg-zinc-800" />
               </div>
-              <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {grp.items.map((g) => (
                   <GameCard
                     key={g.id}
@@ -494,9 +490,9 @@ export function NbaUpcomingTimeline({
             exit={{ opacity: 0, y: 16, scale: 0.92 }}
             transition={{ type: 'spring', stiffness: 460, damping: 30 }}
             onClick={scrollToUpcomingAnchor}
-            className="fixed bottom-6 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2 text-xs font-bold text-white shadow-lg ring-1 ring-white/15 transition hover:bg-zinc-800 active:scale-95 dark:bg-zinc-100 dark:text-zinc-950"
+            className="fixed bottom-6 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-zinc-900 px-4.5 py-2.5 text-xs font-bold text-white shadow-lg ring-1 ring-white/15 transition hover:bg-zinc-800 active:scale-95 dark:bg-zinc-100 dark:text-zinc-950"
           >
-            <ArrowDown className="h-3.5 w-3.5 text-emerald-400 dark:text-emerald-600" />
+            <ArrowDown className="h-4 w-4 text-emerald-400 dark:text-emerald-600" />
             <span>回到即将进行</span>
           </motion.button>
         )}
@@ -504,9 +500,9 @@ export function NbaUpcomingTimeline({
 
       {/* Subtle Scroll-Up Hint at Bottom When No History Opened Yet */}
       {historyBlocks.length === 0 && hasMoreHistory && hasUpcomingContent && (
-        <div className="pt-1 text-center text-[11px] text-zinc-400 dark:text-zinc-600">
+        <div className="pt-1 text-center text-xs text-zinc-400 dark:text-zinc-500">
           <span className="inline-flex items-center gap-1">
-            <ArrowUp className="h-3 w-3" />
+            <ArrowUp className="h-3.5 w-3.5" />
             在页面顶部继续向上滑动，可逐日展开历史完赛与实况回放
           </span>
         </div>

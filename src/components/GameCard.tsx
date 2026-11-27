@@ -18,9 +18,11 @@ import type {
   NormalizedGame,
   PlayerCardSeed,
   TeamSide,
+  TopPerformer,
 } from '../types/nba';
 import type { FavoriteTeam } from '../types/user';
 import { RollingNumber } from './RollingNumber';
+import { PlayerHeadshot } from './PositionBadge';
 
 interface GameCardProps {
   game: NormalizedGame;
@@ -71,9 +73,9 @@ export function ExcitementBadge({
   return (
     <span
       title={excitement.reasonNoSpoiler}
-      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${cfg.cls}`}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${cfg.cls}`}
     >
-      <Icon className={`h-2.5 w-2.5 ${cfg.iconCls}`} />
+      <Icon className={`h-3.5 w-3.5 ${cfg.iconCls}`} />
       <span>{excitement.labelCn}</span>
       {showScore && <span className="opacity-80">{excitement.score}</span>}
     </span>
@@ -114,9 +116,12 @@ function TeamRow({
   const dimmed = !spoilerMasked && isPost && !side.winner;
 
   return (
-    <div className="flex items-center justify-between gap-3 py-1.5">
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100/80 p-1.5 dark:bg-zinc-800/80">
+    <div className="flex items-center justify-between gap-3 py-2">
+      <div className="flex min-w-0 items-center gap-3.5">
+        <div
+          style={{ backgroundColor: `${side.color}12` }}
+          className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-zinc-200/60 p-2 dark:border-zinc-700/60 dark:bg-zinc-800/85"
+        >
           <img
             src={side.logo}
             alt={side.nameCn}
@@ -124,9 +129,9 @@ function TeamRow({
             className="h-full w-full object-contain"
           />
           {isLive && !spoilerMasked && isScoringSide && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-2.5 w-2.5">
+            <span className="absolute -right-0.5 -top-0.5 flex h-3 w-3">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-80" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              <span className="relative inline-flex h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-zinc-900" />
             </span>
           )}
         </div>
@@ -134,16 +139,13 @@ function TeamRow({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <span
-              className={`truncate text-[15px] font-semibold tracking-tight transition-colors ${
+              className={`truncate text-base font-extrabold tracking-tight transition-colors sm:text-[17px] ${
                 dimmed
                   ? 'text-zinc-500 dark:text-zinc-400'
                   : 'text-zinc-900 dark:text-zinc-50'
               }`}
             >
               {side.nameCn}
-            </span>
-            <span className="text-[11px] font-medium text-zinc-400 tabular-nums dark:text-zinc-500">
-              {side.abbr}
             </span>
             {onToggleFavorite && (
               <button
@@ -154,36 +156,42 @@ function TeamRow({
                 }}
                 aria-label={isFavorite ? `取消关注${side.nameCn}` : `关注${side.nameCn}`}
                 title={isFavorite ? `已关注 ${side.nameCn}（点击取消）` : `关注 ${side.nameCn}`}
-                className={`rounded-full p-0.5 transition active:scale-90 ${
+                className={`rounded-full p-1 transition active:scale-90 ${
                   isFavorite
                     ? 'text-amber-400'
-                    : 'text-zinc-300 opacity-65 hover:text-amber-400 hover:opacity-100 dark:text-zinc-600 dark:hover:text-amber-400'
+                    : 'text-zinc-300 opacity-75 hover:text-amber-400 hover:opacity-100 dark:text-zinc-600 dark:hover:text-amber-400'
                 }`}
               >
                 <Star
-                  className={`h-3.5 w-3.5 ${isFavorite ? 'fill-amber-400' : ''}`}
+                  className={`h-4 w-4 ${isFavorite ? 'fill-amber-400' : ''}`}
                 />
               </button>
             )}
           </div>
-          {side.record && !spoilerMasked && (
-            <div className="text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
-              {side.record}
-            </div>
-          )}
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-zinc-500 tabular-nums dark:text-zinc-400">
+            <span className="font-semibold text-zinc-400 dark:text-zinc-500">
+              {side.abbr}
+            </span>
+            {side.record && !spoilerMasked && (
+              <>
+                <span className="text-zinc-300 dark:text-zinc-700">·</span>
+                <span>{side.record}</span>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2.5">
         {spoilerMasked ? (
-          <span className="rounded-lg bg-zinc-100 px-2.5 py-1 text-xs font-bold tracking-widest text-zinc-400 select-none dark:bg-zinc-800/90 dark:text-zinc-500">
+          <span className="rounded-xl bg-zinc-100 px-3 py-1.5 text-sm font-black tracking-widest text-zinc-400 select-none dark:bg-zinc-800/90 dark:text-zinc-500">
             •••
           </span>
         ) : (
           <>
             <RollingNumber
               value={side.score}
-              className={`text-2xl font-bold tracking-tight ${
+              className={`text-[28px] font-black leading-none sm:text-[32px] ${
                 dimmed
                   ? 'text-zinc-400 dark:text-zinc-500'
                   : 'text-zinc-950 dark:text-white'
@@ -191,8 +199,10 @@ function TeamRow({
             />
             {isPost && (
               <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  side.winner ? 'bg-zinc-900 dark:bg-zinc-100' : 'bg-transparent'
+                className={`h-5 w-1 rounded-full transition-colors ${
+                  side.winner
+                    ? 'bg-emerald-500 dark:bg-emerald-400'
+                    : 'bg-transparent'
                 }`}
               />
             )}
@@ -200,6 +210,60 @@ function TeamRow({
         )}
       </div>
     </div>
+  );
+}
+
+function StarPerformerPill({
+  star,
+  team,
+  suffix = '分',
+  onInspectPlayer,
+}: {
+  star: TopPerformer;
+  team: TeamSide;
+  suffix?: string;
+  onInspectPlayer?: (seed: PlayerCardSeed) => void;
+}) {
+  const clickable = Boolean(onInspectPlayer && star.id);
+
+  return (
+    <button
+      type="button"
+      disabled={!clickable}
+      onClick={(e) => {
+        if (!clickable || !star.id) return;
+        e.stopPropagation();
+        onInspectPlayer?.({
+          id: star.id,
+          name: star.name,
+          nameCn: star.nameCn,
+          headshot: star.headshot,
+          teamAbbr: team.abbr,
+          teamNameCn: team.nameCn,
+          teamColor: team.color,
+        });
+      }}
+      title={clickable ? `查看 ${star.nameCn} 近10场状态走势` : undefined}
+      className={`inline-flex min-w-0 items-center gap-1.5 rounded-full border border-zinc-200/70 bg-zinc-50/90 py-1 pr-2.5 pl-1 text-xs transition dark:border-zinc-800 dark:bg-zinc-800/75 ${
+        clickable
+          ? 'cursor-pointer hover:border-zinc-300 hover:bg-zinc-100 dark:hover:border-zinc-700 dark:hover:bg-zinc-800'
+          : ''
+      }`}
+    >
+      <PlayerHeadshot
+        src={star.headshot}
+        nameCn={star.nameCn}
+        teamColor={team.color}
+        sizeClass="h-5 w-5"
+      />
+      <span className="truncate font-semibold text-zinc-700 dark:text-zinc-200">
+        {star.nameCn}
+      </span>
+      <span className="font-extrabold text-zinc-950 tabular-nums dark:text-white">
+        {star.value}
+        {suffix}
+      </span>
+    </button>
   );
 }
 
@@ -229,7 +293,6 @@ export function GameCard({
     game.away.linescores.length > 0 && game.home.linescores.length > 0;
   const countdownLabel = isPre ? getTipoffCountdownLabel(game.startTimeIso) : null;
 
-  // Pick standout player summary when finished
   const awayStar = game.away.topPerformers.find((p) => p.category === 'points');
   const homeStar = game.home.topPerformers.find((p) => p.category === 'points');
 
@@ -240,7 +303,7 @@ export function GameCard({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.97 }}
       whileHover={{ y: -2 }}
-      whileTap={{ scale: 0.985 }}
+      whileTap={{ scale: 0.988 }}
       transition={{ type: 'spring', stiffness: 420, damping: 32 }}
       onClick={() => onSelect(game)}
       role="button"
@@ -251,191 +314,191 @@ export function GameCard({
           onSelect(game);
         }
       }}
-      className={`group relative cursor-pointer overflow-hidden rounded-2xl border bg-white p-4 transition-shadow select-none hover:shadow-md dark:bg-zinc-900/95 ${
+      className={`group relative flex flex-col justify-between cursor-pointer overflow-hidden rounded-3xl border bg-white p-5 transition-all select-none hover:shadow-lg dark:bg-zinc-900/95 ${
         isLive
-          ? 'border-emerald-500/35 shadow-sm shadow-emerald-500/5 dark:border-emerald-500/30'
+          ? 'border-emerald-500/40 shadow-sm shadow-emerald-500/8 dark:border-emerald-500/35'
           : hasFav
-          ? 'border-amber-400/55 shadow-2xs dark:border-amber-500/35'
-          : 'border-zinc-200/80 shadow-2xs dark:border-zinc-800/90'
+          ? 'border-amber-400/60 shadow-xs dark:border-amber-500/40'
+          : 'border-zinc-200/85 shadow-2xs hover:border-zinc-300/90 dark:border-zinc-800/95 dark:hover:border-zinc-700/90'
       }`}
     >
       {/* Subtle ambient team-color wash at top */}
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-16 opacity-[0.045] dark:opacity-[0.09]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-20 opacity-[0.06] dark:opacity-[0.11]"
         style={{
           background: `linear-gradient(90deg, ${game.away.color} 0%, transparent 50%, ${game.home.color} 100%)`,
         }}
       />
 
-      {/* Header row: Status badge + Excitement badge + Replay CTA */}
-      <div className="relative mb-2.5 flex items-center justify-between gap-1.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {isLive ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 tabular-nums dark:bg-emerald-400/15 dark:text-emerald-300">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+      <div>
+        {/* Header row: Status badge + Excitement badge + Replay CTA */}
+        <div className="relative mb-3 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {isLive ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-3 py-1 text-xs font-bold text-emerald-700 tabular-nums dark:bg-emerald-400/16 dark:text-emerald-300">
+                <span className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                </span>
+                {spoilerMasked ? '直播进行中' : game.statusText}
               </span>
-              {spoilerMasked ? '直播进行中' : game.statusText}
-            </span>
-          ) : (
-            <span
-              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ${
-                isPost
-                  ? 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'
-                  : 'bg-blue-500/10 text-blue-600 dark:bg-blue-400/15 dark:text-blue-300'
-              }`}
-            >
-              {spoilerMasked ? '已完赛' : game.statusText}
-            </span>
-          )}
+            ) : (
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${
+                  isPost
+                    ? 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
+                    : 'bg-blue-500/10 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300'
+                }`}
+              >
+                {spoilerMasked ? '已完赛' : game.statusText}
+              </span>
+            )}
 
-          {game.excitement && <ExcitementBadge excitement={game.excitement} />}
+            {game.excitement && <ExcitementBadge excitement={game.excitement} />}
 
-          {countdownLabel && (
-            <span className="inline-flex items-center rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-500 tabular-nums dark:bg-zinc-800 dark:text-zinc-400">
-              {countdownLabel}
-            </span>
-          )}
+            {countdownLabel && (
+              <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-500 tabular-nums dark:bg-zinc-800 dark:text-zinc-400">
+                {countdownLabel}
+              </span>
+            )}
 
-          {game.isSimulated && (
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
-              <Zap className="h-2.5 w-2.5" />
-              演练流
-            </span>
-          )}
-        </div>
+            {game.isSimulated && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                <Zap className="h-3 w-3" />
+                演练流
+              </span>
+            )}
+          </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {(isPost || isLive) && onOpenReplay && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenReplay(game);
-              }}
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition active:scale-95 ${
-                isLive
-                  ? 'bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:bg-emerald-400/15 dark:text-emerald-300'
-                  : 'bg-amber-500/12 text-amber-700 hover:bg-amber-500/22 dark:bg-amber-400/15 dark:text-amber-300'
-              }`}
-            >
-              {isLive ? (
-                <>
-                  <Radio className="h-2.5 w-2.5" />
-                  <span>{spoilerMasked ? '无剧透直播' : '文字直播'}</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-2.5 w-2.5 fill-current" />
-                  <span>{spoilerMasked ? '0:0 回放' : '实况回放'}</span>
-                </>
-              )}
-            </button>
-          )}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {(isPost || isLive) && onOpenReplay && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenReplay(game);
+                }}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold transition active:scale-95 ${
+                  isLive
+                    ? 'bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:bg-emerald-400/15 dark:text-emerald-300'
+                    : 'bg-amber-500/12 text-amber-700 hover:bg-amber-500/22 dark:bg-amber-400/15 dark:text-amber-300'
+                }`}
+              >
+                {isLive ? (
+                  <>
+                    <Radio className="h-3 w-3" />
+                    <span>{spoilerMasked ? '无剧透直播' : '文字直播'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-3 w-3 fill-current" />
+                    <span>{spoilerMasked ? '0:0 回放' : '实况回放'}</span>
+                  </>
+                )}
+              </button>
+            )}
 
-          <div className="flex items-center gap-0.5 text-[11px] font-medium text-zinc-400 transition-colors group-hover:text-zinc-700 dark:text-zinc-500 dark:group-hover:text-zinc-300">
-            <span>{isPre ? '前瞻' : spoilerMasked ? '沉浸' : '统计'}</span>
-            <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+            <div className="flex items-center gap-0.5 text-xs font-semibold text-zinc-400 transition-colors group-hover:text-zinc-800 dark:text-zinc-500 dark:group-hover:text-zinc-200">
+              <span>{isPre ? '前瞻' : spoilerMasked ? '沉浸' : '统计'}</span>
+              <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            </div>
           </div>
         </div>
+
+        {/* Away & Home Score Rows */}
+        <div className="relative divide-y divide-zinc-100/90 dark:divide-zinc-800/75">
+          <TeamRow
+            side={game.away}
+            isLive={isLive}
+            isPost={isPost}
+            spoilerMasked={spoilerMasked}
+            isScoringSide={game.scoringSide === 'away'}
+            isFavorite={awayFav}
+            onToggleFavorite={
+              onToggleFavorite
+                ? () =>
+                    onToggleFavorite({
+                      sport: 'nba',
+                      teamKey: game.away.abbr,
+                      teamName: game.away.nameCn,
+                      teamLogo: game.away.logo,
+                    })
+                : undefined
+            }
+          />
+          <TeamRow
+            side={game.home}
+            isLive={isLive}
+            isPost={isPost}
+            spoilerMasked={spoilerMasked}
+            isScoringSide={game.scoringSide === 'home'}
+            isFavorite={homeFav}
+            onToggleFavorite={
+              onToggleFavorite
+                ? () =>
+                    onToggleFavorite({
+                      sport: 'nba',
+                      teamKey: game.home.abbr,
+                      teamName: game.home.nameCn,
+                      teamLogo: game.home.logo,
+                    })
+                : undefined
+            }
+          />
+        </div>
+
+        {/* Live Win Probability Bar */}
+        {isLive && !spoilerMasked && typeof game.winProbHome === 'number' && (
+          <div className="mt-3.5 space-y-1.5">
+            <div className="flex justify-between text-xs font-semibold text-zinc-500 tabular-nums dark:text-zinc-400">
+              <span>
+                {game.away.nameCn} 胜率 {100 - game.winProbHome}%
+              </span>
+              <span>
+                {game.home.nameCn} 胜率 {game.winProbHome}%
+              </span>
+            </div>
+            <div className="flex h-2 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+              <motion.div
+                animate={{ width: `${100 - game.winProbHome}%` }}
+                transition={{ type: 'spring', stiffness: 260, damping: 30 }}
+                style={{ backgroundColor: game.away.color }}
+                className="h-full opacity-90"
+              />
+              <motion.div
+                animate={{ width: `${game.winProbHome}%` }}
+                transition={{ type: 'spring', stiffness: 260, damping: 30 }}
+                style={{ backgroundColor: game.home.color }}
+                className="h-full opacity-90"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Away & Home Score Rows */}
-      <div className="relative divide-y divide-zinc-100 dark:divide-zinc-800/70">
-        <TeamRow
-          side={game.away}
-          isLive={isLive}
-          isPost={isPost}
-          spoilerMasked={spoilerMasked}
-          isScoringSide={game.scoringSide === 'away'}
-          isFavorite={awayFav}
-          onToggleFavorite={
-            onToggleFavorite
-              ? () =>
-                  onToggleFavorite({
-                    sport: 'nba',
-                    teamKey: game.away.abbr,
-                    teamName: game.away.nameCn,
-                    teamLogo: game.away.logo,
-                  })
-              : undefined
-          }
-        />
-        <TeamRow
-          side={game.home}
-          isLive={isLive}
-          isPost={isPost}
-          spoilerMasked={spoilerMasked}
-          isScoringSide={game.scoringSide === 'home'}
-          isFavorite={homeFav}
-          onToggleFavorite={
-            onToggleFavorite
-              ? () =>
-                  onToggleFavorite({
-                    sport: 'nba',
-                    teamKey: game.home.abbr,
-                    teamName: game.home.nameCn,
-                    teamLogo: game.home.logo,
-                  })
-              : undefined
-          }
-        />
-      </div>
-
-      {/* Live Win Probability Micro-Bar */}
-      {isLive && !spoilerMasked && typeof game.winProbHome === 'number' && (
-        <div className="mt-3 space-y-1">
-          <div className="flex justify-between text-[10px] font-medium text-zinc-400 tabular-nums dark:text-zinc-500">
-            <span>
-              {game.away.nameCn} 胜率 {100 - game.winProbHome}%
-            </span>
-            <span>
-              {game.home.nameCn} 胜率 {game.winProbHome}%
-            </span>
-          </div>
-          <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-            <motion.div
-              animate={{ width: `${100 - game.winProbHome}%` }}
-              transition={{ type: 'spring', stiffness: 260, damping: 30 }}
-              style={{ backgroundColor: game.away.color }}
-              className="h-full opacity-85"
-            />
-            <motion.div
-              animate={{ width: `${game.winProbHome}%` }}
-              transition={{ type: 'spring', stiffness: 260, damping: 30 }}
-              style={{ backgroundColor: game.home.color }}
-              className="h-full opacity-85"
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Footer: Spoiler Shield OR Live Play Ticker OR Quarter Scores / Top Scorers */}
-      <div className="mt-3 border-t border-zinc-100 pt-2.5 dark:border-zinc-800/80">
+      {/* Footer: Spoiler Shield OR Live Play Ticker OR Quarter Splits + Star Performers */}
+      <div className="mt-3.5 border-t border-zinc-100 pt-3 dark:border-zinc-800/80">
         {spoilerMasked ? (
-          <div className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="inline-flex min-w-0 items-center gap-1 truncate font-medium text-zinc-500 dark:text-zinc-400">
-              <EyeOff className="h-3 w-3 shrink-0 text-violet-500 dark:text-violet-400" />
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex min-w-0 items-center gap-1.5 truncate font-medium text-zinc-500 dark:text-zinc-400">
+              <EyeOff className="h-3.5 w-3.5 shrink-0 text-violet-500 dark:text-violet-400" />
               <span className="truncate">
                 {game.excitement
                   ? game.excitement.reasonNoSpoiler
                   : '已隐藏比分与胜负结果'}
               </span>
             </span>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setPeekRevealed(true);
-                }}
-                className="inline-flex items-center gap-0.5 rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
-              >
-                <Eye className="h-2.5 w-2.5" />
-                <span>偷看比分</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setPeekRevealed(true);
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-600 transition hover:bg-zinc-200 hover:text-zinc-900 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700 dark:hover:text-white"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>偷看比分</span>
+            </button>
           </div>
         ) : isLive && game.lastAction ? (
           <div className="h-5 overflow-hidden">
@@ -446,34 +509,44 @@ export function GameCard({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                className={`flex items-center gap-1.5 truncate text-xs font-medium ${
+                className={`flex items-center gap-1.5 truncate text-[13px] ${
                   game.lastHighlight
-                    ? 'font-semibold text-amber-600 dark:text-amber-300'
-                    : 'text-zinc-600 dark:text-zinc-300'
+                    ? 'font-bold text-amber-600 dark:text-amber-300'
+                    : 'font-medium text-zinc-600 dark:text-zinc-300'
                 }`}
               >
                 {game.lastHighlight ? (
-                  <Sparkles className="h-3 w-3 shrink-0 text-amber-500" />
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                 ) : (
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
                 )}
                 <span className="truncate">{game.lastAction}</span>
               </motion.div>
             </AnimatePresence>
           </div>
         ) : hasLinescores ? (
-          <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
-            <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-              {game.away.linescores.map((qScore, i) => (
-                <span key={i} className="whitespace-nowrap">
-                  <span className="mr-0.5 text-[10px] text-zinc-300 dark:text-zinc-600">
-                    {i < 4 ? `Q${i + 1}` : `OT`}
-                  </span>
-                  {qScore}-{game.home.linescores[i] ?? 0}
-                </span>
-              ))}
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
+          <div className="space-y-2.5">
+            {/* Quarter Splits Pill Grid */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+                {game.away.linescores.map((qAway, i) => {
+                  const qHome = game.home.linescores[i] ?? 0;
+                  return (
+                    <div
+                      key={i}
+                      className="flex shrink-0 items-center gap-1 rounded-lg bg-zinc-50 px-2 py-1 text-xs tabular-nums ring-1 ring-inset ring-zinc-200/65 dark:bg-zinc-800/65 dark:ring-zinc-700/60"
+                    >
+                      <span className="text-[11px] font-bold text-zinc-400 dark:text-zinc-500">
+                        {i < 4 ? `Q${i + 1}` : `OT${i > 4 ? i - 3 : ''}`}
+                      </span>
+                      <span className="font-semibold text-zinc-700 dark:text-zinc-200">
+                        {qAway}-{qHome}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
               {noSpoiler && peekRevealed && (
                 <button
                   type="button"
@@ -482,69 +555,59 @@ export function GameCard({
                     setPeekRevealed(false);
                   }}
                   title="重新隐藏本场比分"
-                  className="inline-flex items-center rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-violet-600 transition hover:bg-violet-500/20 dark:text-violet-300"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-violet-500/12 px-2 py-1 text-xs font-semibold text-violet-700 transition hover:bg-violet-500/20 dark:text-violet-300"
                 >
-                  <EyeOff className="h-2.5 w-2.5" />
+                  <EyeOff className="h-3.5 w-3.5" />
                 </button>
               )}
-              {(awayStar || homeStar) &&
-                (() => {
-                  const pickAway =
-                    Number(awayStar?.value || 0) >= Number(homeStar?.value || 0);
-                  const star = pickAway ? awayStar : homeStar;
-                  const starTeam = pickAway ? game.away : game.home;
-                  if (!star) return null;
-                  const clickable = Boolean(onInspectPlayer && star.id);
-                  return (
-                    <button
-                      type="button"
-                      disabled={!clickable}
-                      onClick={(e) => {
-                        if (!clickable || !star.id) return;
-                        e.stopPropagation();
-                        onInspectPlayer?.({
-                          id: star.id,
-                          name: star.name,
-                          nameCn: star.nameCn,
-                          headshot: star.headshot,
-                          teamAbbr: starTeam.abbr,
-                          teamNameCn: starTeam.nameCn,
-                          teamColor: starTeam.color,
-                        });
-                      }}
-                      title={clickable ? `查看 ${star.nameCn} 近10场状态走势` : undefined}
-                      className={`shrink-0 rounded-md bg-zinc-100/80 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 ${
-                        clickable
-                          ? 'cursor-pointer transition hover:bg-zinc-200/80 hover:text-zinc-900 dark:hover:bg-zinc-700 dark:hover:text-white'
-                          : ''
-                      }`}
-                    >
-                      {star.nameCn} {star.value}分
-                    </button>
-                  );
-                })()}
             </div>
+
+            {/* Standout Game Star Performers with Avatars */}
+            {(awayStar || homeStar) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {awayStar && (
+                  <StarPerformerPill
+                    star={awayStar}
+                    team={game.away}
+                    onInspectPlayer={onInspectPlayer}
+                  />
+                )}
+                {homeStar && (
+                  <StarPerformerPill
+                    star={homeStar}
+                    team={game.home}
+                    onInspectPlayer={onInspectPlayer}
+                  />
+                )}
+              </div>
+            )}
           </div>
         ) : awayStar && homeStar ? (
-          <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
-            <span className="truncate">
-              <span className="font-medium text-zinc-600 dark:text-zinc-300">
-                {awayStar.nameCn}
-              </span>{' '}
-              {awayStar.value} vs{' '}
-              <span className="font-medium text-zinc-600 dark:text-zinc-300">
-                {homeStar.nameCn}
-              </span>{' '}
-              {homeStar.value}
-            </span>
-            <span className="shrink-0 text-[10px] font-medium text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <StarPerformerPill
+                star={awayStar}
+                team={game.away}
+                suffix=""
+                onInspectPlayer={onInspectPlayer}
+              />
+              <StarPerformerPill
+                star={homeStar}
+                team={game.home}
+                suffix=""
+                onInspectPlayer={onInspectPlayer}
+              />
+            </div>
+            <span className="shrink-0 text-xs font-semibold text-zinc-400 transition group-hover:text-zinc-700 dark:group-hover:text-zinc-200">
               伤病 & 前瞻
             </span>
           </div>
         ) : (
-          <div className="flex items-center justify-between text-[11px] text-zinc-400 dark:text-zinc-500">
-            <span className="truncate">{game.venue || '常规赛'}</span>
-            <span>伤病 & 前瞻</span>
+          <div className="flex items-center justify-between text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            <span className="truncate">{game.venue || '常规赛对决'}</span>
+            <span className="font-semibold text-zinc-400 group-hover:text-zinc-700 dark:group-hover:text-zinc-200">
+              伤病 & 前瞻 →
+            </span>
           </div>
         )}
       </div>

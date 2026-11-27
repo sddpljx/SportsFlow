@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowUpRight } from 'lucide-react';
 import type { PlayerCardSeed, PlayerStatLine, TeamSide } from '../types/nba';
+import { NbaPositionBadge } from './PositionBadge';
 
 interface NbaPlayerRadarProps {
   away: TeamSide;
@@ -65,7 +66,6 @@ function buildMetrics(p: PlayerStatLine, side: 'away' | 'home'): ComputedMetrics
   const tsDenom = 2 * (fgAtt + 0.44 * ftAtt);
   const tsPct = tsDenom > 0 ? Math.round((p.pts / tsDenom) * 1000) / 10 : 0;
 
-  // John Hollinger's Game Score formula
   const gmScRaw =
     p.pts +
     0.4 * fgMade -
@@ -81,7 +81,6 @@ function buildMetrics(p: PlayerStatLine, side: 'away' | 'home'): ComputedMetrics
   const gmSc = Math.round(gmScRaw * 10) / 10;
   const plusMinusNum = Number(p.plusMinus) || 0;
 
-  // Smooth TS% toward 52% when shot volume is very low (< 4 attempts)
   const sampleWeight = clamp((fgAtt + 0.44 * ftAtt) / 6, 0.25, 1);
   const blendedTs = tsPct * sampleWeight + 52 * (1 - sampleWeight);
 
@@ -176,9 +175,8 @@ export function NbaPlayerRadar({
   const rightM = homeActive.find((m) => m.player.id === homePickId) ?? homeActive[0];
   const [leftColor, rightColor] = resolveDistinctColors(away.color, home.color);
 
-  // Radar SVG geometry
-  const cx = 190;
-  const cy = 152;
+  const cx = 195;
+  const cy = 156;
   const maxR = 104;
 
   const vertexAt = (idx: number, pct: number): [number, number] => {
@@ -222,25 +220,25 @@ export function NbaPlayerRadar({
     const total = Math.max(1, pts3 + pts2 + pts1);
 
     return (
-      <div className="rounded-2xl border border-zinc-200/80 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="rounded-2xl border border-zinc-200/80 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <span
               className="h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: color }}
             />
-            <span className="truncate text-xs font-bold text-zinc-900 dark:text-white">
+            <span className="truncate text-sm font-extrabold text-zinc-900 dark:text-white">
               {m.player.nameCn}
             </span>
-            <span className="text-[11px] text-zinc-400">{team.nameCn}</span>
+            <span className="text-xs text-zinc-400">{team.nameCn}</span>
           </div>
-          <span className="text-xs font-extrabold tabular-nums text-zinc-900 dark:text-white">
+          <span className="score-display text-base font-black tabular-nums text-zinc-900 dark:text-white">
             {m.player.pts} 分
           </span>
         </div>
 
         {/* Stacked Scoring Composition Bar */}
-        <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+        <div className="mt-3 flex h-2.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
           {pts2 > 0 && (
             <div
               style={{ width: `${(pts2 / total) * 100}%`, backgroundColor: color }}
@@ -261,29 +259,29 @@ export function NbaPlayerRadar({
           )}
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1 text-xs font-semibold tabular-nums text-zinc-600 dark:text-zinc-300">
           <span>两分 {pts2}分</span>
           <span className="text-amber-600 dark:text-amber-400">三分 {pts3}分</span>
           <span className="text-emerald-600 dark:text-emerald-400">罚球 {pts1}分</span>
         </div>
 
-        <div className="mt-2.5 grid grid-cols-3 gap-1.5 border-t border-zinc-100 pt-2 text-center text-[11px] tabular-nums dark:border-zinc-800">
+        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-zinc-100 pt-2.5 text-center tabular-nums dark:border-zinc-800">
           <div>
-            <div className="text-[10px] text-zinc-400">真实命中</div>
-            <div className="font-bold text-zinc-800 dark:text-zinc-200">
+            <div className="text-xs text-zinc-400">真实命中</div>
+            <div className="mt-0.5 text-sm font-extrabold text-zinc-800 dark:text-zinc-100">
               {m.tsPct.toFixed(1)}%
             </div>
           </div>
           <div>
-            <div className="text-[10px] text-zinc-400">GmSc贡献</div>
-            <div className="font-bold text-zinc-800 dark:text-zinc-200">
+            <div className="text-xs text-zinc-400">GmSc贡献</div>
+            <div className="mt-0.5 text-sm font-extrabold text-zinc-800 dark:text-zinc-100">
               {m.gmSc.toFixed(1)}
             </div>
           </div>
           <div>
-            <div className="text-[10px] text-zinc-400">在场 +/-</div>
+            <div className="text-xs text-zinc-400">在场 +/-</div>
             <div
-              className={`font-bold ${
+              className={`mt-0.5 text-sm font-extrabold ${
                 m.plusMinusNum > 0
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : m.plusMinusNum < 0
@@ -291,7 +289,9 @@ export function NbaPlayerRadar({
                   : 'text-zinc-500'
               }`}
             >
-              {m.player.plusMinus}
+              {m.plusMinusNum > 0 && !String(m.player.plusMinus).startsWith('+')
+                ? `+${m.plusMinusNum}`
+                : m.player.plusMinus}
             </div>
           </div>
         </div>
@@ -302,7 +302,7 @@ export function NbaPlayerRadar({
   return (
     <div className="space-y-4">
       {/* Head-to-Head Player Selector Cards */}
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {[
           {
             m: leftM,
@@ -323,18 +323,18 @@ export function NbaPlayerRadar({
         ].map(({ m, team, list, selectedId, onSelect, color }, sideIdx) => (
           <div
             key={sideIdx}
-            className="rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-900/60"
+            className="rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3.5 dark:border-zinc-800 dark:bg-zinc-900/60"
           >
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-3">
               <div
-                className="relative h-11 w-11 shrink-0 overflow-hidden rounded-full border-2 bg-white dark:bg-zinc-800"
+                className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full border-2 bg-white dark:bg-zinc-800"
                 style={{ borderColor: color }}
               >
                 {m.player.headshot ? (
                   <img
                     src={m.player.headshot}
                     alt={m.player.nameCn}
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-cover object-top"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center text-xs font-bold text-zinc-500">
@@ -349,7 +349,7 @@ export function NbaPlayerRadar({
                     value={selectedId}
                     onChange={(e) => onSelect(e.target.value)}
                     aria-label={`选择${team.nameCn}对比球员`}
-                    className="w-full cursor-pointer truncate rounded-lg bg-transparent py-0.5 text-xs font-bold text-zinc-900 focus:outline-none sm:text-sm dark:text-white"
+                    className="w-full cursor-pointer truncate rounded-lg bg-transparent py-0.5 text-sm font-extrabold text-zinc-900 focus:outline-none dark:text-white"
                   >
                     {list.map((entry) => (
                       <option
@@ -364,10 +364,13 @@ export function NbaPlayerRadar({
                   </select>
                 </div>
 
-                <div className="mt-0.5 flex items-center justify-between gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  <span className="truncate">
-                    {team.nameCn} {m.player.position && `· ${m.player.position}`}
-                  </span>
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-medium">{team.nameCn}</span>
+                    {m.player.position && (
+                      <NbaPositionBadge position={m.player.position} size="xs" />
+                    )}
+                  </div>
                   {onInspectPlayer && /^\d+$/.test(m.player.id) && (
                     <button
                       type="button"
@@ -384,10 +387,10 @@ export function NbaPlayerRadar({
                           teamColor: team.color,
                         })
                       }
-                      className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-zinc-600 transition hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white"
+                      className="inline-flex shrink-0 items-center gap-0.5 font-bold text-zinc-600 transition hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white"
                     >
                       <span>近10场</span>
-                      <ArrowUpRight className="h-3 w-3" />
+                      <ArrowUpRight className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
@@ -398,10 +401,9 @@ export function NbaPlayerRadar({
       </div>
 
       {/* Six-Axis Hexagon Radar Canvas */}
-      <div className="rounded-2xl border border-zinc-200/80 bg-zinc-50/75 p-4 dark:border-zinc-800 dark:bg-zinc-900/60">
-        <div className="mx-auto max-w-[390px]">
-          <svg viewBox="0 0 380 304" className="w-full select-none overflow-visible">
-            {/* Concentric Hexagon Rings */}
+      <div className="rounded-2xl border border-zinc-200/80 bg-zinc-50/75 p-4.5 dark:border-zinc-800 dark:bg-zinc-900/60">
+        <div className="mx-auto max-w-[420px]">
+          <svg viewBox="0 0 390 314" className="w-full select-none overflow-visible">
             {[25, 50, 75, 100].map((ring) => (
               <polygon
                 key={ring}
@@ -414,7 +416,6 @@ export function NbaPlayerRadar({
               />
             ))}
 
-            {/* 6 Radial Spokes */}
             {AXIS_LABELS.map((_, idx) => {
               const [vx, vy] = vertexAt(idx, 100);
               return (
@@ -431,29 +432,26 @@ export function NbaPlayerRadar({
               );
             })}
 
-            {/* Away Star Polygon */}
             <motion.polygon
               animate={{ points: polygonPoints(leftM.axes) }}
               transition={{ type: 'spring', stiffness: 320, damping: 30 }}
               fill={leftColor}
               fillOpacity={0.22}
               stroke={leftColor}
-              strokeWidth={2.4}
+              strokeWidth={2.5}
               strokeLinejoin="round"
             />
 
-            {/* Home Star Polygon */}
             <motion.polygon
               animate={{ points: polygonPoints(rightM.axes) }}
               transition={{ type: 'spring', stiffness: 320, damping: 30 }}
               fill={rightColor}
               fillOpacity={0.22}
               stroke={rightColor}
-              strokeWidth={2.4}
+              strokeWidth={2.5}
               strokeLinejoin="round"
             />
 
-            {/* Vertex Dots */}
             {leftM.axes.map((v, i) => {
               const [vx, vy] = vertexAt(i, v);
               return (
@@ -461,7 +459,7 @@ export function NbaPlayerRadar({
                   key={`l-${i}`}
                   cx={vx}
                   cy={vy}
-                  r={3.6}
+                  r={4}
                   fill={leftColor}
                   className="stroke-white stroke-[1.5] dark:stroke-zinc-900"
                 />
@@ -474,16 +472,15 @@ export function NbaPlayerRadar({
                   key={`r-${i}`}
                   cx={vx}
                   cy={vy}
-                  r={3.6}
+                  r={4}
                   fill={rightColor}
                   className="stroke-white stroke-[1.5] dark:stroke-zinc-900"
                 />
               );
             })}
 
-            {/* Axis Labels + Head-to-Head Values */}
             {AXIS_LABELS.map((label, i) => {
-              const [lx, ly] = vertexAt(i, 126);
+              const [lx, ly] = vertexAt(i, 128);
               const [vLeft, vRight] = rawStatPair(i);
               const anchor =
                 i === 0 || i === 3 ? 'middle' : i < 3 ? 'start' : 'end';
@@ -493,15 +490,15 @@ export function NbaPlayerRadar({
                     x={lx}
                     y={ly - 5}
                     textAnchor={anchor}
-                    className="fill-zinc-600 text-[11px] font-semibold dark:fill-zinc-300"
+                    className="fill-zinc-700 text-xs font-bold dark:fill-zinc-200"
                   >
                     {label}
                   </text>
                   <text
                     x={lx}
-                    y={ly + 9}
+                    y={ly + 11}
                     textAnchor={anchor}
-                    className="text-[10px] font-bold tabular-nums"
+                    className="text-[11.5px] font-extrabold tabular-nums"
                   >
                     <tspan fill={leftColor}>{vLeft}</tspan>
                     <tspan className="fill-zinc-400"> / </tspan>
@@ -515,7 +512,7 @@ export function NbaPlayerRadar({
       </div>
 
       {/* Scoring Structure & Efficiency Cards */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {renderScoringBar(leftM, away, leftColor)}
         {renderScoringBar(rightM, home, rightColor)}
       </div>

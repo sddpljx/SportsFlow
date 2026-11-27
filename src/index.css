@@ -6,11 +6,21 @@
   html {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Scoreboard display numbers: crisp editorial athletic weight & kerning */
+.score-display {
+  font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
 }
 
 /* Hide scrollbars cleanly for horizontal strips while keeping touch scroll */
