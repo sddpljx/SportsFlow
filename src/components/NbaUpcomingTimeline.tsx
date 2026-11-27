@@ -1,0 +1,497 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronUp,
+  History,
+  Loader2,
+} from 'lucide-react';
+import type { NormalizedGame, PlayerCardSeed } from '../types/nba';
+import type { FavoriteTeam } from '../types/user';
+import type { HistoryDateBlock } from '../hooks/useNbaData';
+import { formatBeijingDateMeta } from './DateStrip';
+import { GameCard } from './GameCard';
+
+interface UpcomingGroupView {
+  date: string;
+  meta: ReturnType<typeof formatBeijingDateMeta>;
+  items: NormalizedGame[];
+}
+
+interface NbaUpcomingTimelineProps {
+  todayBeijing: string;
+  liveList: NormalizedGame[];
+  upcomingDateGroups: UpcomingGroupView[];
+  historyBlocks: HistoryDateBlock[];
+  loadingHistory: boolean;
+  hasMoreHistory: boolean;
+  nextHintDate: string;
+  onlyFavorites: boolean;
+  rawUpcomingTotal: number;
+  scrollSnapRef: React.MutableRefObject<{
+    scrollHeight: number;
+    scrollY: number;
+  } | null>;
+  onLoadPreviousMatchday: () => Promise<boolean>;
+  onClearHistory: () => void;
+  onDisableFavoritesFilter: () => void;
+  onSelectGame: (game: NormalizedGame) => void;
+  onOpenReplay: (game: NormalizedGame) => void;
+  isFavoriteTeam: (abbr: string) => boolean;
+  onToggleFavorite: (team: FavoriteTeam) => void;
+  onInspectPlayer: (seed: PlayerCardSeed) => void;
+}
+
+const WHEEL_OVERSCROLL_THRESHOLD = 105;
+const TOUCH_PULL_THRESHOLD = 62;
+
+export function NbaUpcomingTimeline({
+  todayBeijing,
+  liveList,
+  upcomingDateGroups,
+  historyBlocks,
+  loadingHistory,
+  hasMoreHistory,
+  nextHintDate,
+  onlyFavorites,
+  rawUpcomingTotal,
+  scrollSnapRef,
+  onLoadPreviousMatchday,
+  onClearHistory,
+  onDisableFavoritesFilter,
+  onSelectGame,
+  onOpenReplay,
+  isFavoriteTeam,
+  onToggleFavorite,
+  onInspectPlayer,
+}: NbaUpcomingTimelineProps) {
+  const [pullRatio, setPullRatio] = useState<number>(0);
+  const [showJumpToUpcoming, setShowJumpToUpcoming] = useState<boolean>(false);
+
+  const upcomingAnchorRef = useRef<HTMLDivElement | null>(null);
+  const cooldownUntilRef = useRef<number>(0);
+  const wheelAccumRef = useRef<number>(0);
+  const wheelDecayTimerRef = useRef<number | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
+  const pullRatioRef = useRef<number>(0);
+  const prevHistoryCountRef = useRef<number>(historyBlocks.length);
+
+  const updatePull = (val: number) => {
+    pullRatioRef.current = val;
+    setPullRatio(val);
+  };
+
+  // Zero-jump synchronous scroll compensation + smooth glide reveal when prepending history above!
+  useLayoutEffect(() => {
+    if (historyBlocks.length > prevHistoryCountRef.current) {
+      const snap = scrollSnapRef.current;
+      if (snap) {
+        const newHeight = document.documentElement.scrollHeight;
+        const addedHeight = newHeight - snap.scrollHeight;
+        if (addedHeight > 0) {
+          const anchoredY = snap.scrollY + addedHeight;
+          window.scrollTo({
+            top: anchoredY,
+            behavior: 'instant' as ScrollBehavior,
+          });
+
+          const revealOffset = Math.min(
+            addedHeight,
+            Math.max(260, Math.round(window.innerHeight * 0.56))
+          );
+          requestAnimationFrame(() => {
+            window.scrollTo({
+              top: Math.max(0, anchoredY - revealOffset),
+              behavior: 'smooth',
+            });
+          });
+        }
+        scrollSnapRef.current = null;
+      }
+      cooldownUntilRef.current = Date.now() + 900;
+    }
+    prevHistoryCountRef.current = historyBlocks.length;
+  }, [historyBlocks.length, scrollSnapRef]);
+
+  // Track whether user is scrolled deep inside historical section to show floating "Back to Upcoming" pill
+  useEffect(() => {
+    if (historyBlocks.length === 0) {
+      setShowJumpToUpcoming(false);
+      return;
+    }
+    const checkAnchor = () => {
+      const el = upcomingAnchorRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      setShowJumpToUpcoming(rect.top > window.innerHeight * 0.82);
+    };
+    checkAnchor();
+    window.addEventListener('scroll', checkAnchor, { passive: true });
+    return () => window.removeEventListener('scroll', checkAnchor);
+  }, [historyBlocks.length]);
+
+  // Desktop Wheel / Trackpad Upward Overscroll + Mobile Touch Pull-at-Top Listener
+  useEffect(() => {
+    const isModalLocked = () => document.body.style.overflow === 'hidden';
+
+    const onWheel = (e: WheelEvent) => {
+      if (isModalLocked() || !hasMoreHistory || loadingHistory) return;
+      if (Date.now() < cooldownUntilRef.current) return;
+
+      if (window.scrollY <= 4 && e.deltaY < 0) {
+        wheelAccumRef.current = Math.min(
+          WHEEL_OVERSCROLL_THRESHOLD,
+          wheelAccumRef.current + Math.abs(e.deltaY)
+        );
+        const ratio = Math.min(1, wheelAccumRef.current / WHEEL_OVERSCROLL_THRESHOLD);
+        updatePull(ratio);
+
+        if (wheelDecayTimerRef.current) {
+          window.clearTimeout(wheelDecayTimerRef.current);
+        }
+
+        if (wheelAccumRef.current >= WHEEL_OVERSCROLL_THRESHOLD) {
+          wheelAccumRef.current = 0;
+          updatePull(0);
+          cooldownUntilRef.current = Date.now() + 1000;
+          void onLoadPreviousMatchday();
+        } else {
+          wheelDecayTimerRef.current = window.setTimeout(() => {
+            wheelAccumRef.current = 0;
+            updatePull(0);
+          }, 260);
+        }
+      } else if (e.deltaY > 0 || window.scrollY > 10) {
+        if (wheelAccumRef.current > 0) {
+          wheelAccumRef.current = 0;
+          updatePull(0);
+        }
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (isModalLocked() || !hasMoreHistory || loadingHistory) return;
+      if (window.scrollY <= 4 && e.touches.length === 1) {
+        touchStartYRef.current = e.touches[0].clientY;
+      } else {
+        touchStartYRef.current = null;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (touchStartYRef.current === null || isModalLocked()) return;
+      if (window.scrollY > 6) {
+        touchStartYRef.current = null;
+        if (pullRatioRef.current > 0) updatePull(0);
+        return;
+      }
+      const dy = e.touches[0].clientY - touchStartYRef.current;
+      if (dy > 8) {
+        const ratio = Math.min(1, (dy - 8) / TOUCH_PULL_THRESHOLD);
+        updatePull(ratio);
+      } else if (pullRatioRef.current > 0) {
+        updatePull(0);
+      }
+    };
+
+    const onTouchEnd = () => {
+      if (touchStartYRef.current === null) return;
+      touchStartYRef.current = null;
+      const reached = pullRatioRef.current >= 0.92;
+      updatePull(0);
+      if (
+        reached &&
+        hasMoreHistory &&
+        !loadingHistory &&
+        Date.now() >= cooldownUntilRef.current
+      ) {
+        cooldownUntilRef.current = Date.now() + 1000;
+        void onLoadPreviousMatchday();
+      }
+    };
+
+    window.addEventListener('wheel', onWheel, { passive: true });
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+
+    return () => {
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      if (wheelDecayTimerRef.current) {
+        window.clearTimeout(wheelDecayTimerRef.current);
+      }
+    };
+  }, [hasMoreHistory, loadingHistory, onLoadPreviousMatchday]);
+
+  const formattedHistory = useMemo(() => {
+    const isGameFav = (g: NormalizedGame) =>
+      isFavoriteTeam(g.away.abbr) || isFavoriteTeam(g.home.abbr);
+
+    return historyBlocks.map((blk) => {
+      const meta = formatBeijingDateMeta(blk.date, todayBeijing);
+      const source = onlyFavorites ? blk.games.filter(isGameFav) : blk.games;
+      const items = [...source].sort((a, b) => {
+        const aFav = isGameFav(a) ? 0 : 1;
+        const bFav = isGameFav(b) ? 0 : 1;
+        if (aFav !== bFav) return aFav - bFav;
+        return a.startTimeIso.localeCompare(b.startTimeIso);
+      });
+      return {
+        date: blk.date,
+        meta,
+        items,
+        rawCount: blk.games.length,
+      };
+    });
+  }, [historyBlocks, todayBeijing, onlyFavorites, isFavoriteTeam]);
+
+  const hintMeta = formatBeijingDateMeta(nextHintDate, todayBeijing);
+  const hintDateLabel =
+    hintMeta.relative !== hintMeta.weekday
+      ? `${hintMeta.relative} ${hintMeta.monthDay}`
+      : hintMeta.monthDay;
+
+  const hasUpcomingContent =
+    liveList.length > 0 || upcomingDateGroups.length > 0;
+
+  const scrollToUpcomingAnchor = () => {
+    const el = upcomingAnchorRef.current;
+    if (el) {
+      const y = el.getBoundingClientRect().top + window.scrollY - 118;
+      window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* 1. Top Overscroll / Pull-to-Load History Bar */}
+      {hasMoreHistory && (
+        <div
+          style={{
+            paddingTop: pullRatio > 0 ? `${Math.round(pullRatio * 18)}px` : undefined,
+          }}
+          className="flex justify-center transition-[padding] duration-75"
+        >
+          <button
+            type="button"
+            disabled={loadingHistory}
+            onClick={() => {
+              cooldownUntilRef.current = Date.now() + 900;
+              void onLoadPreviousMatchday();
+            }}
+            className={`group relative inline-flex items-center gap-2 overflow-hidden rounded-full border px-4 py-1.5 text-xs font-medium transition active:scale-95 ${
+              pullRatio >= 0.85
+                ? 'border-amber-400/70 bg-amber-500/15 text-amber-700 shadow-xs dark:border-amber-400/50 dark:text-amber-300'
+                : 'border-zinc-200/85 bg-white/90 text-zinc-500 hover:border-zinc-300 hover:text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-400 dark:hover:text-zinc-200'
+            }`}
+          >
+            {/* Dynamic Pull Progress Fill */}
+            {pullRatio > 0.04 && !loadingHistory && (
+              <span
+                style={{ width: `${Math.round(pullRatio * 100)}%` }}
+                className="pointer-events-none absolute inset-y-0 left-0 bg-amber-500/12 transition-[width] duration-75 dark:bg-amber-400/15"
+              />
+            )}
+
+            {loadingHistory ? (
+              <>
+                <Loader2 className="relative z-10 h-3.5 w-3.5 animate-spin text-amber-500" />
+                <span className="relative z-10">
+                  正在加载 {hintDateLabel} 历史赛果...
+                </span>
+              </>
+            ) : (
+              <>
+                <ChevronUp
+                  style={{
+                    transform:
+                      pullRatio > 0.85 ? 'rotate(180deg)' : 'rotate(0deg)',
+                  }}
+                  className="relative z-10 h-3.5 w-3.5 text-amber-500 transition-transform duration-200 group-hover:-translate-y-0.5"
+                />
+                <span className="relative z-10">
+                  {pullRatio >= 0.85
+                    ? `继续上滑立即展开 ${hintDateLabel} 历史比赛`
+                    : historyBlocks.length === 0
+                    ? `向上滑动或点击加载历史比赛（${hintDateLabel} · 含实况回放）`
+                    : `继续上滑加载更早比赛日（${hintDateLabel}）`}
+                </span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* 2. Prepended Historical Matchdays (Chronological: Oldest -> Newest) */}
+      {formattedHistory.map((grp) => (
+        <section key={`hist-${grp.date}`} className="space-y-2.5">
+          <div className="flex items-center gap-2.5 px-0.5">
+            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/12 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
+              <History className="h-3 w-3" />
+              <span>{grp.meta.relative}</span>
+            </span>
+            <span className="text-xs font-bold text-zinc-800 tabular-nums dark:text-zinc-200">
+              {grp.meta.monthDay}
+            </span>
+            <span className="text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
+              已完赛 · {grp.items.length} 场可看回放
+            </span>
+            <div className="h-px flex-1 bg-zinc-200/70 dark:bg-zinc-800" />
+          </div>
+
+          {grp.items.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-zinc-200/80 bg-white/40 py-6 text-center text-xs text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/30">
+              该日共 {grp.rawCount} 场完赛，暂无你关注的主队
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+              {grp.items.map((g) => (
+                <GameCard
+                  key={g.id}
+                  game={g}
+                  onSelect={onSelectGame}
+                  onOpenReplay={onOpenReplay}
+                  isFavoriteTeam={isFavoriteTeam}
+                  onToggleFavorite={onToggleFavorite}
+                  onInspectPlayer={onInspectPlayer}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      ))}
+
+      {/* 3. Timeline Divider Between History & Upcoming ("NOW" Anchor) */}
+      <div id="nba-upcoming-anchor" ref={upcomingAnchorRef} className="scroll-mt-28">
+        {historyBlocks.length > 0 && (
+          <div className="flex items-center gap-3 py-1">
+            <div className="h-px flex-1 bg-gradient-to-r from-transparent via-emerald-500/40 to-emerald-500/40" />
+            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/12 dark:text-emerald-300">
+              <ArrowDown className="h-3 w-3" />
+              <span>接下来要进行的比赛</span>
+              <button
+                type="button"
+                onClick={onClearHistory}
+                className="ml-1 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 transition hover:text-zinc-900 dark:bg-zinc-900/80 dark:text-zinc-300 dark:hover:text-white"
+              >
+                收起历史 ({historyBlocks.length}天)
+              </button>
+            </div>
+            <div className="h-px flex-1 bg-gradient-to-l from-transparent via-emerald-500/40 to-emerald-500/40" />
+          </div>
+        )}
+      </div>
+
+      {/* 4. Live & Upcoming Stream */}
+      {!hasUpcomingContent ? (
+        <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-200 bg-white/50 py-14 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
+          <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
+            {onlyFavorites && rawUpcomingTotal > 0
+              ? '近期赛程中暂无你关注的 NBA 主队比赛'
+              : '近期暂无待开赛的 NBA 赛程'}
+          </p>
+          {onlyFavorites && rawUpcomingTotal > 0 && (
+            <button
+              type="button"
+              onClick={onDisableFavoritesFilter}
+              className="mt-4 rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
+            >
+              查看全部近期比赛
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {liveList.length > 0 && (
+            <section className="space-y-2.5">
+              <div className="flex items-center gap-2 px-0.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                <span>正在直播 · 实时文字流与胜率追踪</span>
+              </div>
+              <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+                {liveList.map((g) => (
+                  <GameCard
+                    key={g.id}
+                    game={g}
+                    onSelect={onSelectGame}
+                    onOpenReplay={(chosen) => onOpenReplay(chosen)}
+                    isFavoriteTeam={isFavoriteTeam}
+                    onToggleFavorite={onToggleFavorite}
+                    onInspectPlayer={onInspectPlayer}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {upcomingDateGroups.map((grp) => (
+            <section key={grp.date} className="space-y-2.5">
+              <div className="flex items-center gap-2.5 px-0.5">
+                <span
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                    grp.meta.isToday
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+                      : 'bg-zinc-200/80 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
+                  }`}
+                >
+                  {grp.meta.relative}
+                </span>
+                <span className="text-xs font-bold text-zinc-800 tabular-nums dark:text-zinc-200">
+                  {grp.meta.monthDay}
+                </span>
+                <span className="text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
+                  {grp.meta.weekday} · {grp.items.length} 场
+                </span>
+                <div className="h-px flex-1 bg-zinc-200/70 dark:bg-zinc-800" />
+              </div>
+              <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+                {grp.items.map((g) => (
+                  <GameCard
+                    key={g.id}
+                    game={g}
+                    onSelect={onSelectGame}
+                    isFavoriteTeam={isFavoriteTeam}
+                    onToggleFavorite={onToggleFavorite}
+                    onInspectPlayer={onInspectPlayer}
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {/* 5. Floating Quick-Return Pill When Viewing Deep History */}
+      <AnimatePresence>
+        {showJumpToUpcoming && (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, y: 16, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 16, scale: 0.92 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 30 }}
+            onClick={scrollToUpcomingAnchor}
+            className="fixed bottom-6 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2 text-xs font-bold text-white shadow-lg ring-1 ring-white/15 transition hover:bg-zinc-800 active:scale-95 dark:bg-zinc-100 dark:text-zinc-950"
+          >
+            <ArrowDown className="h-3.5 w-3.5 text-emerald-400 dark:text-emerald-600" />
+            <span>回到即将进行</span>
+          </motion.button>
+        )}
+      </AnimatePresence>
+
+      {/* Subtle Scroll-Up Hint at Bottom When No History Opened Yet */}
+      {historyBlocks.length === 0 && hasMoreHistory && hasUpcomingContent && (
+        <div className="pt-1 text-center text-[11px] text-zinc-400 dark:text-zinc-600">
+          <span className="inline-flex items-center gap-1">
+            <ArrowUp className="h-3 w-3" />
+            在页面顶部继续向上滑动，可逐日展开历史完赛与实况回放
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}

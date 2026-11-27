@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, Activity, Users, Crosshair, Hexagon, Swords } from 'lucide-react';
+import {
+  X,
+  Activity,
+  Users,
+  Crosshair,
+  Hexagon,
+  Swords,
+  PlayCircle,
+  Radio,
+  HeartPulse,
+  Sparkles,
+} from 'lucide-react';
 import type {
   GameDetailResponse,
   NormalizedGame,
@@ -13,17 +24,28 @@ import { RollingNumber } from './RollingNumber';
 import { NbaShotChart } from './NbaShotChart';
 import { NbaPlayerRadar, resolveDistinctColors } from './NbaPlayerRadar';
 import { NbaLeadFlowChart } from './NbaLeadFlowChart';
+import {
+  NbaPlayByPlayView,
+  type ReplayScoreSnapshot,
+} from './NbaPlayByPlayView';
+import {
+  NbaPregamePreview,
+  type PregameFocusSection,
+} from './NbaPregamePreview';
+
+export type DetailTab = 'preview' | 'boxscore' | 'live' | 'shots' | 'radar' | 'team';
 
 interface GameDetailSheetProps {
   seedGame: NormalizedGame | null;
   detail: GameDetailResponse | null;
   loading: boolean;
   error: string | null;
+  initialTab?: DetailTab;
+  autoStartReplay?: boolean;
+  openNonce?: number;
   onClose: () => void;
   onInspectPlayer?: (seed: PlayerCardSeed) => void;
 }
-
-type DetailTab = 'boxscore' | 'shots' | 'radar' | 'team';
 
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState<boolean>(() =>
@@ -353,28 +375,41 @@ export function GameDetailSheet({
   detail,
   loading,
   error,
+  initialTab = 'boxscore',
+  autoStartReplay = false,
+  openNonce = 0,
   onClose,
   onInspectPlayer,
 }: GameDetailSheetProps) {
   const isMobile = useIsMobile();
-  const [tab, setTab] = useState<DetailTab>('boxscore');
+  const [tab, setTab] = useState<DetailTab>(
+    seedGame?.state === 'pre' ? 'preview' : initialTab
+  );
+  const [preSection, setPreSection] = useState<PregameFocusSection>('all');
   const [teamSide, setTeamSide] = useState<'away' | 'home'>('away');
   const [flowMode, setFlowMode] = useState<'lead' | 'winprob'>('lead');
   const [radarFocus, setRadarFocus] = useState<{
     id: string;
     side: 'away' | 'home';
   } | null>(null);
+  const [replaySnap, setReplaySnap] = useState<ReplayScoreSnapshot | null>(null);
 
   const game = detail?.game ?? seedGame;
+  const activeReplay = tab === 'live' ? replaySnap : null;
+  const totalInjuries =
+    (detail?.preview?.away.injuries.length ?? 0) +
+    (detail?.preview?.home.injuries.length ?? 0);
 
   useEffect(() => {
     if (seedGame?.id) {
-      setTab('boxscore');
+      setTab(seedGame.state === 'pre' ? 'preview' : initialTab);
+      setPreSection('all');
       setTeamSide('away');
       setFlowMode('lead');
       setRadarFocus(null);
+      setReplaySnap(null);
     }
-  }, [seedGame?.id]);
+  }, [seedGame?.id, seedGame?.state === 'pre', initialTab, openNonce]);
 
   useEffect(() => {
     if (!seedGame) return;
@@ -456,15 +491,32 @@ export function GameDetailSheet({
               </button>
 
               <div className="flex items-center justify-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                <span
-                  className={
-                    game.state === 'in'
-                      ? 'font-semibold text-emerald-600 dark:text-emerald-400'
-                      : ''
-                  }
-                >
-                  {game.statusText}
-                </span>
+                {activeReplay ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 font-bold text-amber-600 tabular-nums dark:bg-amber-400/15 dark:text-amber-300">
+                    <span
+                      className={`h-2 w-2 rounded-full bg-amber-500 ${
+                        activeReplay.isPlaying ? 'animate-pulse' : ''
+                      }`}
+                    />
+                    <span>
+                      实况回放 ·{' '}
+                      {activeReplay.period <= 4
+                        ? `Q${activeReplay.period}`
+                        : `OT${activeReplay.period - 4}`}{' '}
+                      {activeReplay.clock}
+                    </span>
+                  </span>
+                ) : (
+                  <span
+                    className={
+                      game.state === 'in'
+                        ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                        : ''
+                    }
+                  >
+                    {game.statusText}
+                  </span>
+                )}
                 {game.venue && (
                   <>
                     <span>·</span>
@@ -485,42 +537,67 @@ export function GameDetailSheet({
                     {game.away.fullNameCn}
                   </span>
                   <span className="text-[11px] text-zinc-400 tabular-nums">
-                    {game.away.record} · 客场
+                    {game.away.record} · {detail?.preview?.away.splitLabelCn || '客场'}
                   </span>
+                  {game.state === 'pre' && detail?.preview?.away.streakCn && (
+                    <span
+                      className={`mt-1 rounded-full px-2 py-0.2 text-[10px] font-bold ${
+                        detail.preview.away.isWinStreak
+                          ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+                          : 'bg-rose-500/12 text-rose-600 dark:bg-rose-400/15 dark:text-rose-300'
+                      }`}
+                    >
+                      {detail.preview.away.streakCn}
+                    </span>
+                  )}
                 </div>
 
-                {/* Big Center Score */}
+                {/* Big Center Score or Pre-game VS */}
                 <div className="flex flex-col items-center justify-center">
-                  <div className="flex items-center gap-3">
-                    <RollingNumber
-                      value={game.away.score}
-                      className="text-3xl font-extrabold tracking-tight md:text-4xl"
-                    />
-                    <span className="text-lg font-light text-zinc-300 dark:text-zinc-600">
-                      :
-                    </span>
-                    <RollingNumber
-                      value={game.home.score}
-                      className="text-3xl font-extrabold tracking-tight md:text-4xl"
-                    />
-                  </div>
-
-                  {(game.away.linescores.length > 0 || game.home.linescores.length > 0) && (
-                    <div className="mt-2 grid auto-cols-fr grid-flow-col gap-x-2.5 rounded-xl bg-zinc-100/80 px-3 py-1 text-[11px] tabular-nums dark:bg-zinc-800/80">
-                      {Array.from({ length: maxPeriods }).map((_, idx) => (
-                        <div key={idx} className="flex flex-col items-center">
-                          <span className="text-[10px] text-zinc-400">
-                            {idx < 4 ? `Q${idx + 1}` : `OT${idx - 3}`}
-                          </span>
-                          <span className="font-medium text-zinc-700 dark:text-zinc-300">
-                            {game.away.linescores[idx] ?? '-'}
-                          </span>
-                          <span className="font-medium text-zinc-700 dark:text-zinc-300">
-                            {game.home.linescores[idx] ?? '-'}
-                          </span>
-                        </div>
-                      ))}
+                  {game.state === 'pre' && !activeReplay ? (
+                    <div className="flex flex-col items-center">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-zinc-100 text-sm font-black tracking-wider text-zinc-500 dark:bg-zinc-800 dark:text-zinc-300">
+                        VS
+                      </div>
+                      <span className="mt-1.5 text-[11px] font-semibold text-blue-600 tabular-nums dark:text-blue-300">
+                        {game.beijingTime} 开球
+                      </span>
                     </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-3">
+                        <RollingNumber
+                          value={activeReplay ? activeReplay.awayScore : game.away.score}
+                          className="text-3xl font-extrabold tracking-tight md:text-4xl"
+                        />
+                        <span className="text-lg font-light text-zinc-300 dark:text-zinc-600">
+                          :
+                        </span>
+                        <RollingNumber
+                          value={activeReplay ? activeReplay.homeScore : game.home.score}
+                          className="text-3xl font-extrabold tracking-tight md:text-4xl"
+                        />
+                      </div>
+
+                      {(game.away.linescores.length > 0 ||
+                        game.home.linescores.length > 0) && (
+                        <div className="mt-2 grid auto-cols-fr grid-flow-col gap-x-2.5 rounded-xl bg-zinc-100/80 px-3 py-1 text-[11px] tabular-nums dark:bg-zinc-800/80">
+                          {Array.from({ length: maxPeriods }).map((_, idx) => (
+                            <div key={idx} className="flex flex-col items-center">
+                              <span className="text-[10px] text-zinc-400">
+                                {idx < 4 ? `Q${idx + 1}` : `OT${idx - 3}`}
+                              </span>
+                              <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                                {game.away.linescores[idx] ?? '-'}
+                              </span>
+                              <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                                {game.home.linescores[idx] ?? '-'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -535,48 +612,141 @@ export function GameDetailSheet({
                     {game.home.fullNameCn}
                   </span>
                   <span className="text-[11px] text-zinc-400 tabular-nums">
-                    {game.home.record} · 主场
+                    {game.home.record} · {detail?.preview?.home.splitLabelCn || '主场'}
                   </span>
+                  {game.state === 'pre' && detail?.preview?.home.streakCn && (
+                    <span
+                      className={`mt-1 rounded-full px-2 py-0.2 text-[10px] font-bold ${
+                        detail.preview.home.isWinStreak
+                          ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+                          : 'bg-rose-500/12 text-rose-600 dark:bg-rose-400/15 dark:text-rose-300'
+                      }`}
+                    >
+                      {detail.preview.home.streakCn}
+                    </span>
+                  )}
                 </div>
               </div>
 
-              {/* 4-View Navigation Bar */}
+              {/* Navigation Bar: Dedicated Pre-Game Switcher vs Live/Post Multi-Tab */}
               <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="no-scrollbar flex max-w-full items-center overflow-x-auto rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
-                  {[
-                    { id: 'boxscore' as const, label: '球员统计', icon: Users },
-                    { id: 'shots' as const, label: '投篮图', icon: Crosshair },
-                    { id: 'radar' as const, label: '球星 PK', icon: Hexagon },
-                    { id: 'team' as const, label: '走势 & 团队', icon: Activity },
-                  ].map((item) => {
-                    const Icon = item.icon;
-                    const active = tab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setTab(item.id)}
-                        className={`relative flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
-                          active
-                            ? 'text-zinc-900 dark:text-white'
-                            : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
-                        }`}
-                      >
-                        {active && (
-                          <motion.div
-                            layoutId="detail-main-tab"
-                            transition={{ type: 'spring', stiffness: 500, damping: 36 }}
-                            className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
+                {game.state === 'pre' ? (
+                  <div className="no-scrollbar flex max-w-full items-center overflow-x-auto rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
+                    {(
+                      [
+                        { id: 'all' as const, label: '对阵前瞻', icon: Sparkles },
+                        {
+                          id: 'injuries' as const,
+                          label: '伤病名单',
+                          icon: HeartPulse,
+                          badge: totalInjuries > 0 ? totalInjuries : undefined,
+                        },
+                        { id: 'matchup' as const, label: '交手 & 实力', icon: Activity },
+                      ] as const
+                    ).map((item) => {
+                      const Icon = item.icon;
+                      const active = preSection === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setTab('preview');
+                            setPreSection(item.id);
+                          }}
+                          className={`relative flex shrink-0 items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            active
+                              ? 'text-zinc-900 dark:text-white'
+                              : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
+                          }`}
+                        >
+                          {active && (
+                            <motion.div
+                              layoutId="detail-pre-tab"
+                              transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                              className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
+                            />
+                          )}
+                          <Icon
+                            className={`relative z-10 h-3.5 w-3.5 ${
+                              item.id === 'injuries'
+                                ? 'text-rose-500'
+                                : item.id === 'all'
+                                ? 'text-amber-500'
+                                : 'text-emerald-500'
+                            }`}
                           />
-                        )}
-                        <Icon className="relative z-10 h-3.5 w-3.5" />
-                        <span className="relative z-10">{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                          <span className="relative z-10">{item.label}</span>
+                          {'badge' in item && item.badge !== undefined && (
+                            <span className="relative z-10 rounded-full bg-rose-500/15 px-1.5 py-0.1 text-[10px] font-bold text-rose-600 tabular-nums dark:bg-rose-400/20 dark:text-rose-300">
+                              {item.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="no-scrollbar flex max-w-full items-center overflow-x-auto rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
+                    {[
+                      { id: 'boxscore' as const, label: '球员统计', icon: Users },
+                      {
+                        id: 'live' as const,
+                        label: game.state === 'post' ? '实况回放' : '文字直播',
+                        icon: game.state === 'post' ? PlayCircle : Radio,
+                      },
+                      { id: 'shots' as const, label: '投篮图', icon: Crosshair },
+                      { id: 'radar' as const, label: '球星 PK', icon: Hexagon },
+                      { id: 'team' as const, label: '走势 & 团队', icon: Activity },
+                      {
+                        id: 'preview' as const,
+                        label: '伤病 & 交手',
+                        icon: HeartPulse,
+                      },
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      const active = tab === item.id;
+                      const showLiveDot = item.id === 'live' && game.state === 'in';
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setTab(item.id)}
+                          className={`relative flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
+                            active
+                              ? 'text-zinc-900 dark:text-white'
+                              : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
+                          }`}
+                        >
+                          {active && (
+                            <motion.div
+                              layoutId="detail-main-tab"
+                              transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                              className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
+                            />
+                          )}
+                          <Icon
+                            className={`relative z-10 h-3.5 w-3.5 ${
+                              item.id === 'live' && game.state === 'post'
+                                ? 'text-amber-500'
+                                : showLiveDot
+                                ? 'text-emerald-500'
+                                : item.id === 'preview' && totalInjuries > 0
+                                ? 'text-rose-500'
+                                : ''
+                            }`}
+                          />
+                          <span className="relative z-10">{item.label}</span>
+                          {showLiveDot && (
+                            <span className="relative z-10 h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
-                {tab === 'boxscore' && (
+                {game.state !== 'pre' && tab === 'boxscore' && (
                   <div className="inline-flex rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
                     {(['away', 'home'] as const).map((side) => {
                       const t = side === 'away' ? game.away : game.home;
@@ -622,7 +792,14 @@ export function GameDetailSheet({
               ) : error && !detail ? (
                 <div className="py-12 text-center text-sm text-rose-500">{error}</div>
               ) : detail ? (
-                tab === 'boxscore' ? (
+                game.state === 'pre' || tab === 'preview' ? (
+                  <NbaPregamePreview
+                    game={game}
+                    preview={detail.preview}
+                    focusSection={game.state === 'pre' ? preSection : 'all'}
+                    onInspectPlayer={onInspectPlayer}
+                  />
+                ) : tab === 'boxscore' ? (
                   <PlayerTable
                     players={
                       teamSide === 'away'
@@ -641,6 +818,14 @@ export function GameDetailSheet({
                       setRadarFocus({ id, side: s });
                       setTab('radar');
                     }}
+                  />
+                ) : tab === 'live' ? (
+                  <NbaPlayByPlayView
+                    plays={detail.plays ?? []}
+                    game={game}
+                    autoStartReplay={autoStartReplay && game.state === 'post'}
+                    onReplaySnapshotChange={setReplaySnap}
+                    onInspectPlayer={onInspectPlayer}
                   />
                 ) : tab === 'shots' ? (
                   <NbaShotChart
@@ -772,7 +957,8 @@ export function GameDetailSheet({
                         const sum = st.awayValue + st.homeValue || 1;
                         const awayRatio = Math.round((st.awayValue / sum) * 100);
                         const homeRatio = 100 - awayRatio;
-                        const lowerBetter = st.key === 'totalTurnovers';
+                        const lowerBetter =
+                          st.lowerBetter ?? st.key === 'totalTurnovers';
                         const awayBetter = lowerBetter
                           ? st.awayValue < st.homeValue
                           : st.awayValue > st.homeValue;

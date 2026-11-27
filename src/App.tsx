@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   CalendarDays,
   Moon,
+  PlayCircle,
   RefreshCw,
   Star,
   Sun,
@@ -25,6 +26,7 @@ import {
   addDays,
   getBeijingToday,
   useGameDetail,
+  useNbaTimelineHistory,
   useScoreboard,
   useStandings,
 } from './hooks/useNbaData';
@@ -35,9 +37,10 @@ import {
 } from './hooks/useLolData';
 import { useUserFavorites } from './hooks/useUserFavorites';
 import { AuthModal } from './components/AuthModal';
-import { DateStrip } from './components/DateStrip';
+import { DateStrip, formatBeijingDateMeta } from './components/DateStrip';
 import { GameCard } from './components/GameCard';
-import { GameDetailSheet } from './components/GameDetailSheet';
+import { GameDetailSheet, type DetailTab } from './components/GameDetailSheet';
+import { NbaUpcomingTimeline } from './components/NbaUpcomingTimeline';
 import { PlayerTrendSheet } from './components/PlayerTrendSheet';
 import { StandingsView } from './components/StandingsView';
 import { LolRegionStrip } from './components/LolRegionStrip';
@@ -59,11 +62,24 @@ export function App() {
   const [onlyFavorites, setOnlyFavorites] = useState<boolean>(false);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
 
-  // NBA State
-  const [selectedDate, setSelectedDate] = useState<string>(todayBeijing);
+  // NBA State (null = default Upcoming Games Stream; YYYY-MM-DD = Date Filter)
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedNbaGame, setSelectedNbaGame] = useState<NormalizedGame | null>(null);
+  const [detailInitialTab, setDetailInitialTab] = useState<DetailTab>('boxscore');
+  const [detailAutoReplay, setDetailAutoReplay] = useState<boolean>(false);
+  const [detailOpenNonce, setDetailOpenNonce] = useState<number>(0);
   const [inspectedNbaPlayer, setInspectedNbaPlayer] =
     useState<PlayerCardSeed | null>(null);
+
+  const openNbaGameDetail = useCallback(
+    (chosen: NormalizedGame, tab: DetailTab = 'boxscore', autoReplay = false) => {
+      setDetailInitialTab(tab);
+      setDetailAutoReplay(autoReplay);
+      setDetailOpenNonce((n) => n + 1);
+      setSelectedNbaGame(chosen);
+    },
+    []
+  );
 
   // LOL State
   const [lolRegion, setLolRegion] = useState<LolRegionFilter>('all');
@@ -135,9 +151,9 @@ export function App() {
 
   const {
     data: nbaBoard,
+    upcomingData: nbaUpcoming,
     loading: nbaLoading,
     error: nbaError,
-    sseConnected: nbaSse,
     lastPulseAt: nbaPulse,
     manualRefresh: refreshNba,
   } = useScoreboard(
@@ -148,11 +164,59 @@ export function App() {
     handleLiveNbaDetail
   );
 
+  const timelineScrollSnapRef = useRef<{
+    scrollHeight: number;
+    scrollY: number;
+  } | null>(null);
+
+  const captureTimelineScrollSnap = useCallback(() => {
+    timelineScrollSnapRef.current = {
+      scrollHeight: document.documentElement.scrollHeight,
+      scrollY: window.scrollY,
+    };
+  }, []);
+
+  const {
+    historyBlocks: nbaHistoryBlocks,
+    loadingHistory: nbaHistoryLoading,
+    hasMoreHistory: nbaHasMoreHistory,
+    nextHintDate: nbaNextHistoryDate,
+    loadPreviousMatchday: loadPreviousNbaMatchday,
+    clearHistory: clearNbaHistory,
+  } = useNbaTimelineHistory(
+    sport === 'nba' && view === 'scores' && selectedDate === null,
+    nbaUpcoming?.recentCompletedDate ?? null,
+    todayBeijing,
+    captureTimelineScrollSnap
+  );
+
+  const handleSelectNbaDate = useCallback((target: string | null) => {
+    setSelectedDate((prev) => {
+      if (prev === null && target === null) {
+        const anchor = document.getElementById('nba-upcoming-anchor');
+        if (anchor) {
+          const y = anchor.getBoundingClientRect().top + window.scrollY - 118;
+          window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+        }
+      }
+      return target;
+    });
+  }, []);
+
   useEffect(() => {
-    if (!selectedNbaGame || !nbaBoard) return;
-    const updated = nbaBoard.games.find((g) => g.id === selectedNbaGame.id);
-    if (updated) setSelectedNbaGame(updated);
-  }, [nbaBoard, selectedNbaGame?.id]);
+    if (!selectedNbaGame) return;
+    if (selectedDate !== null && nbaBoard) {
+      const updated = nbaBoard.games.find((g) => g.id === selectedNbaGame.id);
+      if (updated) setSelectedNbaGame(updated);
+    } else if (selectedDate === null && nbaUpcoming) {
+      const all = [
+        ...nbaUpcoming.liveGames,
+        ...nbaUpcoming.upcomingGroups.flatMap((grp) => grp.games),
+      ];
+      const updated = all.find((g) => g.id === selectedNbaGame.id);
+      if (updated) setSelectedNbaGame(updated);
+    }
+  }, [selectedDate, nbaBoard, nbaUpcoming, selectedNbaGame?.id]);
 
   const {
     data: nbaStandings,
@@ -213,24 +277,68 @@ export function App() {
   // ==========================================================
   // Client-Side Favorite Pinning & Filtering (Zero Cache Split!)
   // ==========================================================
+  const isNbaGameFav = useCallback(
+    (g: NormalizedGame) =>
+      isFavoriteNba(g.away.abbr) || isFavoriteNba(g.home.abbr),
+    [isFavoriteNba]
+  );
+
   const rawNbaGames = nbaBoard?.games ?? [];
   const nbaGames = useMemo(() => {
-    const isGameFav = (g: NormalizedGame) =>
-      isFavoriteNba(g.away.abbr) || isFavoriteNba(g.home.abbr);
-
-    const source = onlyFavorites ? rawNbaGames.filter(isGameFav) : rawNbaGames;
+    const source = onlyFavorites ? rawNbaGames.filter(isNbaGameFav) : rawNbaGames;
     const stateOrder: Record<GameState, number> = { in: 0, pre: 1, post: 2 };
 
     return [...source].sort((a, b) => {
       if (stateOrder[a.state] !== stateOrder[b.state]) {
         return stateOrder[a.state] - stateOrder[b.state];
       }
-      const aFav = isGameFav(a) ? 0 : 1;
-      const bFav = isGameFav(b) ? 0 : 1;
+      const aFav = isNbaGameFav(a) ? 0 : 1;
+      const bFav = isNbaGameFav(b) ? 0 : 1;
       if (aFav !== bFav) return aFav - bFav;
       return a.startTimeIso.localeCompare(b.startTimeIso);
     });
-  }, [rawNbaGames, onlyFavorites, isFavoriteNba]);
+  }, [rawNbaGames, onlyFavorites, isNbaGameFav]);
+
+  const nbaUpcomingGrouped = useMemo(() => {
+    if (!nbaUpcoming) {
+      return { liveList: [], dateGroups: [], totalShown: 0, rawTotal: 0 };
+    }
+    const sortFavThenTime = (arr: NormalizedGame[]) =>
+      [...arr].sort((a, b) => {
+        const aFav = isNbaGameFav(a) ? 0 : 1;
+        const bFav = isNbaGameFav(b) ? 0 : 1;
+        if (aFav !== bFav) return aFav - bFav;
+        return a.startTimeIso.localeCompare(b.startTimeIso);
+      });
+
+    const rawLive = nbaUpcoming.liveGames;
+    const liveList = sortFavThenTime(
+      onlyFavorites ? rawLive.filter(isNbaGameFav) : rawLive
+    );
+
+    let shownUpcoming = 0;
+    const dateGroups = nbaUpcoming.upcomingGroups
+      .map((grp) => {
+        const filtered = onlyFavorites
+          ? grp.games.filter(isNbaGameFav)
+          : grp.games;
+        shownUpcoming += filtered.length;
+        const meta = formatBeijingDateMeta(grp.date, todayBeijing);
+        return {
+          date: grp.date,
+          meta,
+          items: sortFavThenTime(filtered),
+        };
+      })
+      .filter((grp) => grp.items.length > 0);
+
+    return {
+      liveList,
+      dateGroups,
+      totalShown: liveList.length + shownUpcoming,
+      rawTotal: rawLive.length + nbaUpcoming.totalUpcoming,
+    };
+  }, [nbaUpcoming, onlyFavorites, isNbaGameFav, todayBeijing]);
 
   const rawLolMatches = lolSched?.matches ?? [];
   const lolGrouped = useMemo(() => {
@@ -270,18 +378,30 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (sport !== 'nba' || selectedNbaGame || authModalOpen || view !== 'scores') return;
-      if (e.key === 'ArrowLeft') setSelectedDate((d) => addDays(d, -1));
-      else if (e.key === 'ArrowRight') setSelectedDate((d) => addDays(d, 1));
+      if (e.key === 'ArrowLeft') {
+        setSelectedDate((d) => addDays(d ?? todayBeijing, -1));
+      } else if (e.key === 'ArrowRight') {
+        setSelectedDate((d) => addDays(d ?? todayBeijing, 1));
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sport, selectedNbaGame, authModalOpen, view]);
+  }, [sport, selectedNbaGame, authModalOpen, view, todayBeijing]);
 
   const lastPulseAt = sport === 'nba' ? nbaPulse : lolPulse;
+  const isNbaUpcomingMode = sport === 'nba' && selectedDate === null;
   const liveMatchCount =
-    sport === 'nba' ? nbaBoard?.liveCount ?? 0 : lolSched?.liveCount ?? 0;
+    sport === 'nba'
+      ? selectedDate === null
+        ? nbaUpcoming?.liveCount ?? 0
+        : nbaBoard?.liveCount ?? 0
+      : lolSched?.liveCount ?? 0;
   const totalMatchCount =
-    sport === 'nba' ? rawNbaGames.length : rawLolMatches.length;
+    sport === 'nba'
+      ? selectedDate === null
+        ? nbaUpcomingGrouped.totalShown
+        : rawNbaGames.length
+      : rawLolMatches.length;
 
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
@@ -435,7 +555,7 @@ export function App() {
               <DateStrip
                 selectedDate={selectedDate}
                 todayDate={todayBeijing}
-                onSelectDate={setSelectedDate}
+                onSelectDate={handleSelectNbaDate}
               />
             ) : (
               <LolRegionStrip
@@ -453,16 +573,60 @@ export function App() {
           <div className="space-y-4">
             {/* Clean Match Summary + Favorites Filter Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
                 {liveMatchCount > 0 ? (
                   <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
                     <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
                     {liveMatchCount} 场进行中
+                    {isNbaUpcomingMode && nbaUpcoming && nbaUpcoming.totalUpcoming > 0
+                      ? ` · 接下来 ${nbaUpcoming.totalUpcoming} 场待开赛`
+                      : ''}
                   </span>
                 ) : totalMatchCount > 0 ? (
-                  <span className="tabular-nums">共 {totalMatchCount} 场比赛</span>
+                  <span className="tabular-nums">
+                    {isNbaUpcomingMode
+                      ? `接下来共 ${totalMatchCount} 场待开赛`
+                      : sport === 'nba' && selectedDate
+                      ? `${formatBeijingDateMeta(selectedDate, todayBeijing).monthDay} · 共 ${totalMatchCount} 场比赛`
+                      : `共 ${totalMatchCount} 场比赛`}
+                  </span>
                 ) : (
                   <span />
+                )}
+
+                {isNbaUpcomingMode &&
+                  nbaHistoryBlocks.length === 0 &&
+                  nbaUpcoming?.recentCompletedDate &&
+                  nbaUpcoming.recentCompletedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void loadPreviousNbaMatchday();
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-500/18 active:scale-95 dark:border-amber-400/30 dark:text-amber-300"
+                    >
+                      <PlayCircle className="h-3 w-3 text-amber-500" />
+                      <span>
+                        展开最近完赛 (
+                        {
+                          formatBeijingDateMeta(
+                            nbaUpcoming.recentCompletedDate,
+                            todayBeijing
+                          ).monthDay
+                        }{' '}
+                        · {nbaUpcoming.recentCompletedCount}场回放)
+                      </span>
+                    </button>
+                  )}
+
+                {sport === 'nba' && selectedDate !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(null)}
+                    className="text-[11px] font-medium text-zinc-400 underline-offset-2 transition hover:text-zinc-800 hover:underline dark:hover:text-zinc-200"
+                  >
+                    ← 返回即将进行流
+                  </button>
                 )}
               </div>
 
@@ -499,7 +663,54 @@ export function App() {
 
             {/* ==================== NBA SCORES VIEW ==================== */}
             {sport === 'nba' ? (
-              nbaLoading && !nbaBoard ? (
+              selectedDate === null ? (
+                /* ---- Default Mode: Upcoming & Live Multi-Day Stream ---- */
+                nbaLoading && !nbaUpcoming ? (
+                  <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <div
+                        key={i}
+                        className="h-44 animate-pulse rounded-2xl border border-zinc-200/60 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
+                      />
+                    ))}
+                  </div>
+                ) : nbaError && !nbaUpcoming ? (
+                  <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-600 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
+                    <p>{nbaError}</p>
+                    <button
+                      type="button"
+                      onClick={refreshNba}
+                      className="mt-3 rounded-full bg-rose-600 px-4 py-1.5 text-xs font-semibold text-white"
+                    >
+                      重试
+                    </button>
+                  </div>
+                ) : (
+                  <NbaUpcomingTimeline
+                    todayBeijing={todayBeijing}
+                    liveList={nbaUpcomingGrouped.liveList}
+                    upcomingDateGroups={nbaUpcomingGrouped.dateGroups}
+                    historyBlocks={nbaHistoryBlocks}
+                    loadingHistory={nbaHistoryLoading}
+                    hasMoreHistory={nbaHasMoreHistory}
+                    nextHintDate={nbaNextHistoryDate}
+                    onlyFavorites={onlyFavorites}
+                    rawUpcomingTotal={nbaUpcomingGrouped.rawTotal}
+                    scrollSnapRef={timelineScrollSnapRef}
+                    onLoadPreviousMatchday={loadPreviousNbaMatchday}
+                    onClearHistory={clearNbaHistory}
+                    onDisableFavoritesFilter={() => setOnlyFavorites(false)}
+                    onSelectGame={(chosen) => openNbaGameDetail(chosen)}
+                    onOpenReplay={(chosen) =>
+                      openNbaGameDetail(chosen, 'live', chosen.state === 'post')
+                    }
+                    isFavoriteTeam={isFavoriteNba}
+                    onToggleFavorite={toggleFavorite}
+                    onInspectPlayer={setInspectedNbaPlayer}
+                  />
+                )
+              ) : /* ---- Retained Single-Date Filter Mode ---- */ nbaLoading &&
+                !nbaBoard ? (
                 <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
                   {Array.from({ length: 6 }).map((_, i) => (
                     <div
@@ -531,7 +742,7 @@ export function App() {
                       ? `当日共有 ${rawNbaGames.length} 场其它球队比赛`
                       : '（如遇感恩节或全明星休赛日，联盟不排比赛）'}
                   </p>
-                  <div className="mt-4 flex items-center gap-2">
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                     {onlyFavorites && rawNbaGames.length > 0 ? (
                       <button
                         type="button"
@@ -542,6 +753,13 @@ export function App() {
                       </button>
                     ) : (
                       <>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDate(null)}
+                          className="rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
+                        >
+                          查看即将进行赛程
+                        </button>
                         <button
                           type="button"
                           onClick={() => setSelectedDate(addDays(selectedDate, -1))}
@@ -572,7 +790,10 @@ export function App() {
                     <GameCard
                       key={g.id}
                       game={g}
-                      onSelect={(chosen) => setSelectedNbaGame(chosen)}
+                      onSelect={(chosen) => openNbaGameDetail(chosen)}
+                      onOpenReplay={(chosen) =>
+                        openNbaGameDetail(chosen, 'live', chosen.state === 'post')
+                      }
                       isFavoriteTeam={isFavoriteNba}
                       onToggleFavorite={toggleFavorite}
                       onInspectPlayer={setInspectedNbaPlayer}
@@ -705,6 +926,9 @@ export function App() {
         detail={nbaDetail}
         loading={nbaDetailLoading}
         error={nbaDetailError}
+        initialTab={detailInitialTab}
+        autoStartReplay={detailAutoReplay}
+        openNonce={detailOpenNonce}
         onClose={() => setSelectedNbaGame(null)}
         onInspectPlayer={setInspectedNbaPlayer}
       />

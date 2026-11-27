@@ -1,5 +1,13 @@
 export type GameState = 'pre' | 'in' | 'post';
 
+export type NbaHighlightKind =
+  | 'clutch'
+  | 'dunk'
+  | 'deep_three'
+  | 'and_one'
+  | 'three'
+  | 'run';
+
 export interface TopPerformer {
   id?: string;
   name: string;
@@ -42,6 +50,7 @@ export interface NormalizedGame {
   lastAction?: string;
   scoringSide?: 'away' | 'home';
   winProbHome?: number;
+  lastHighlight?: NbaHighlightKind;
 }
 
 export interface ScoreboardResponse {
@@ -52,6 +61,23 @@ export interface ScoreboardResponse {
   fetchedAt: string;
   fromCache: boolean;
   immutable?: boolean;
+}
+
+export interface UpcomingDateGroup {
+  date: string;
+  games: NormalizedGame[];
+}
+
+export interface UpcomingScoreboardResponse {
+  todayBeijing: string;
+  liveGames: NormalizedGame[];
+  upcomingGroups: UpcomingDateGroup[];
+  totalUpcoming: number;
+  liveCount: number;
+  recentCompletedDate: string | null;
+  recentCompletedCount: number;
+  simulate: boolean;
+  fetchedAt: string;
 }
 
 export interface PlayerStatLine {
@@ -88,6 +114,7 @@ export interface TeamComparisonStat {
   homeDisplay: string;
   awayValue: number;
   homeValue: number;
+  lowerBetter?: boolean;
 }
 
 export interface WinProbPoint {
@@ -139,6 +166,119 @@ export interface GameFlowSummary {
   } | null;
 }
 
+export interface NbaPlayItem {
+  id: string;
+  seq: number;
+  period: number;
+  clock: string;
+  /** Game elapsed seconds from tip-off (0..2880+) */
+  sec: number;
+  side?: 'away' | 'home';
+  playerId?: string;
+  playerNameCn?: string;
+  playerHeadshot?: string;
+  assistNameCn?: string;
+  textCn: string;
+  awayScore: number;
+  homeScore: number;
+  scoringPlay: boolean;
+  scoreValue: number;
+  /** Normalized half-court coordinates [0..50] x [-4.5..42] when available */
+  coord?: { x: number; y: number };
+  highlight?: NbaHighlightKind;
+  highlightLabel?: string;
+}
+
+export type InjurySeverity = 'out' | 'doubtful' | 'questionable' | 'probable';
+
+export interface NbaInjuryItem {
+  id: string;
+  name: string;
+  nameCn: string;
+  headshot?: string;
+  jersey?: string;
+  position: string;
+  severity: InjurySeverity;
+  statusCn: string;
+  reasonCn: string;
+  returnDate?: string;
+}
+
+export interface NbaSeasonLeaderItem {
+  category: 'points' | 'rebounds' | 'assists';
+  labelCn: string;
+  unitCn: string;
+  value: number;
+  displayValue: string;
+  subStats: { label: string; value: string }[];
+  player: {
+    id: string;
+    name: string;
+    nameCn: string;
+    headshot?: string;
+    jersey?: string;
+    position: string;
+  };
+  injuryStatusCn?: string;
+  injurySeverity?: InjurySeverity;
+}
+
+export interface NbaRecentGameItem {
+  eventId: string;
+  date: string;
+  isHome: boolean;
+  opponentAbbr: string;
+  opponentNameCn: string;
+  result: 'W' | 'L';
+  scoreText: string;
+}
+
+export interface NbaTeamPreviewProfile {
+  splitLabelCn: string;
+  confRecord?: string;
+  last10?: string;
+  streakCn?: string;
+  isWinStreak?: boolean;
+  injuries: NbaInjuryItem[];
+  leaders: NbaSeasonLeaderItem[];
+  recentGames: NbaRecentGameItem[];
+}
+
+export interface NbaSeasonSeriesGame {
+  id: string;
+  beijingDate: string;
+  dateShort: string;
+  state: GameState;
+  awayAbbr: string;
+  awayNameCn: string;
+  homeAbbr: string;
+  homeNameCn: string;
+  awayScore: number | null;
+  homeScore: number | null;
+  winnerAbbr?: string;
+  isCurrentGame: boolean;
+}
+
+export interface NbaSeasonSeriesSummary {
+  awayWins: number;
+  homeWins: number;
+  totalPlanned: number;
+  completedCount: number;
+  summaryCn: string;
+  games: NbaSeasonSeriesGame[];
+}
+
+export interface GamePreviewData {
+  predictor?: {
+    awayWinPct: number;
+    homeWinPct: number;
+  };
+  away: NbaTeamPreviewProfile;
+  home: NbaTeamPreviewProfile;
+  seasonStats: TeamComparisonStat[];
+  seasonSeries: NbaSeasonSeriesSummary | null;
+}
+
 export interface GameDetailResponse {
   game: NormalizedGame;
   teamStats: TeamComparisonStat[];
@@ -156,6 +296,8 @@ export interface GameDetailResponse {
   shots: NbaShotPoint[];
   leadFlow: LeadFlowPoint[];
   flowSummary: GameFlowSummary;
+  plays: NbaPlayItem[];
+  preview?: GamePreviewData;
   fetchedAt: string;
 }
 

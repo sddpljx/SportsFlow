@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronRight, Star, Zap } from 'lucide-react';
+import { ChevronRight, Play, Radio, Sparkles, Star, Zap } from 'lucide-react';
 import type { NormalizedGame, PlayerCardSeed, TeamSide } from '../types/nba';
 import type { FavoriteTeam } from '../types/user';
 import { RollingNumber } from './RollingNumber';
@@ -7,9 +7,24 @@ import { RollingNumber } from './RollingNumber';
 interface GameCardProps {
   game: NormalizedGame;
   onSelect: (game: NormalizedGame) => void;
+  onOpenReplay?: (game: NormalizedGame) => void;
   isFavoriteTeam?: (teamKey: string) => boolean;
   onToggleFavorite?: (team: FavoriteTeam) => void;
   onInspectPlayer?: (seed: PlayerCardSeed) => void;
+}
+
+function getTipoffCountdownLabel(startTimeIso: string): string | null {
+  const target = Date.parse(startTimeIso);
+  if (!Number.isFinite(target)) return null;
+  const diffMin = Math.round((target - Date.now()) / 60_000);
+  if (diffMin <= 0) return '即将开球';
+  if (diffMin < 60) return `${diffMin}分钟后`;
+  if (diffMin <= 18 * 60) {
+    const hrs = Math.floor(diffMin / 60);
+    const mins = diffMin % 60;
+    return mins >= 15 ? `${hrs}小时${mins}分后` : `约${hrs}小时后`;
+  }
+  return null;
 }
 
 function TeamRow({
@@ -114,17 +129,20 @@ function TeamRow({
 export function GameCard({
   game,
   onSelect,
+  onOpenReplay,
   isFavoriteTeam,
   onToggleFavorite,
   onInspectPlayer,
 }: GameCardProps) {
   const isLive = game.state === 'in';
   const isPost = game.state === 'post';
+  const isPre = game.state === 'pre';
   const awayFav = Boolean(isFavoriteTeam?.(game.away.abbr));
   const homeFav = Boolean(isFavoriteTeam?.(game.home.abbr));
   const hasFav = awayFav || homeFav;
   const hasLinescores =
     game.away.linescores.length > 0 && game.home.linescores.length > 0;
+  const countdownLabel = isPre ? getTipoffCountdownLabel(game.startTimeIso) : null;
 
   // Pick standout player summary when finished
   const awayStar = game.away.topPerformers.find((p) => p.category === 'points');
@@ -187,6 +205,12 @@ export function GameCard({
             </span>
           )}
 
+          {countdownLabel && (
+            <span className="inline-flex items-center rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-500 tabular-nums dark:bg-zinc-800 dark:text-zinc-400">
+              {countdownLabel}
+            </span>
+          )}
+
           {game.isSimulated && (
             <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
               <Zap className="h-2.5 w-2.5" />
@@ -195,9 +219,38 @@ export function GameCard({
           )}
         </div>
 
-        <div className="flex items-center gap-1 text-[11px] font-medium text-zinc-400 transition-colors group-hover:text-zinc-700 dark:text-zinc-500 dark:group-hover:text-zinc-300">
-          <span>技术统计</span>
-          <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+        <div className="flex items-center gap-1.5">
+          {(isPost || isLive) && onOpenReplay && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenReplay(game);
+              }}
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition active:scale-95 ${
+                isLive
+                  ? 'bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:bg-emerald-400/15 dark:text-emerald-300'
+                  : 'bg-amber-500/12 text-amber-700 hover:bg-amber-500/22 dark:bg-amber-400/15 dark:text-amber-300'
+              }`}
+            >
+              {isLive ? (
+                <>
+                  <Radio className="h-2.5 w-2.5" />
+                  <span>文字直播</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-2.5 w-2.5 fill-current" />
+                  <span>实况回放</span>
+                </>
+              )}
+            </button>
+          )}
+
+          <div className="flex items-center gap-0.5 text-[11px] font-medium text-zinc-400 transition-colors group-hover:text-zinc-700 dark:text-zinc-500 dark:group-hover:text-zinc-300">
+            <span>{isPre ? '前瞻' : '统计'}</span>
+            <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+          </div>
         </div>
       </div>
 
@@ -280,9 +333,17 @@ export function GameCard({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                className="flex items-center gap-1.5 truncate text-xs font-medium text-zinc-600 dark:text-zinc-300"
+                className={`flex items-center gap-1.5 truncate text-xs font-medium ${
+                  game.lastHighlight
+                    ? 'font-semibold text-amber-600 dark:text-amber-300'
+                    : 'text-zinc-600 dark:text-zinc-300'
+                }`}
               >
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                {game.lastHighlight ? (
+                  <Sparkles className="h-3 w-3 shrink-0 text-amber-500" />
+                ) : (
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                )}
                 <span className="truncate">{game.lastAction}</span>
               </motion.div>
             </AnimatePresence>
@@ -336,10 +397,26 @@ export function GameCard({
                 );
               })()}
           </div>
+        ) : awayStar && homeStar ? (
+          <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
+            <span className="truncate">
+              <span className="font-medium text-zinc-600 dark:text-zinc-300">
+                {awayStar.nameCn}
+              </span>{' '}
+              {awayStar.value} vs{' '}
+              <span className="font-medium text-zinc-600 dark:text-zinc-300">
+                {homeStar.nameCn}
+              </span>{' '}
+              {homeStar.value}
+            </span>
+            <span className="shrink-0 text-[10px] font-medium text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-300">
+              伤病 & 前瞻
+            </span>
+          </div>
         ) : (
           <div className="flex items-center justify-between text-[11px] text-zinc-400 dark:text-zinc-500">
             <span className="truncate">{game.venue || '常规赛'}</span>
-            <span>点击查看前瞻与阵容</span>
+            <span>伤病 & 前瞻</span>
           </div>
         )}
       </div>

@@ -8,6 +8,7 @@ import {
   getScoreboardByBeijingDate,
   getStandings,
   getTodayBeijingDate,
+  getUpcomingScoreboard,
 } from './adapters/espn-nba';
 import {
   getLolMatchDetail,
@@ -46,6 +47,16 @@ app.get('/api/health', (c) =>
 // ============================================================
 // NBA Endpoints
 // ============================================================
+app.get('/api/nba/upcoming', async (c) => {
+  const simulate = c.req.query('simulate') === '1';
+  try {
+    const data = await getUpcomingScoreboard(simulate);
+    return c.json(data);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load upcoming schedule' }, 502);
+  }
+});
+
 app.get('/api/nba/scoreboard', async (c) => {
   const date = c.req.query('date') || getTodayBeijingDate();
   const simulate = c.req.query('simulate') === '1';
@@ -88,6 +99,7 @@ app.get('/api/nba/player/:id/gamelog', async (c) => {
 });
 
 app.get('/api/nba/stream', (c) => {
+  const mode = c.req.query('mode') === 'upcoming' ? 'upcoming' : 'date';
   const date = c.req.query('date') || getTodayBeijingDate();
   const simulate = c.req.query('simulate') === '1';
   const watchGameId = c.req.query('gameId') || '';
@@ -110,27 +122,49 @@ app.get('/api/nba/stream', (c) => {
         });
     };
 
-    const unsubBoard = streamHub.subscribe(
-      {
-        key: `nba:board:${date}:${modeTag}`,
-        eventName: 'scoreboard',
-        fetcher: () => getScoreboardByBeijingDate(date, simulate),
-        resolveIntervalMs: (board) => {
-          if (simulate) return 2200;
-          if (board.immutable) return null;
-          return board.liveCount > 0 ? 10_000 : 60_000;
-        },
-      },
-      (event, payloadJson, seq) => {
-        enqueueSSE({ event, id: String(seq), data: payloadJson });
-      },
-      (errMessage) => {
-        enqueueSSE({
-          event: 'streamError',
-          data: JSON.stringify({ message: errMessage }),
-        });
-      }
-    );
+    const unsubBoard =
+      mode === 'upcoming'
+        ? streamHub.subscribe(
+            {
+              key: `nba:upcoming:${modeTag}`,
+              eventName: 'upcomingScoreboard',
+              fetcher: () => getUpcomingScoreboard(simulate),
+              resolveIntervalMs: (up) => {
+                if (simulate) return 2200;
+                return up.liveCount > 0 ? 10_000 : 45_000;
+              },
+            },
+            (event, payloadJson, seq) => {
+              enqueueSSE({ event, id: String(seq), data: payloadJson });
+            },
+            (errMessage) => {
+              enqueueSSE({
+                event: 'streamError',
+                data: JSON.stringify({ message: errMessage }),
+              });
+            }
+          )
+        : streamHub.subscribe(
+            {
+              key: `nba:board:${date}:${modeTag}`,
+              eventName: 'scoreboard',
+              fetcher: () => getScoreboardByBeijingDate(date, simulate),
+              resolveIntervalMs: (board) => {
+                if (simulate) return 2200;
+                if (board.immutable) return null;
+                return board.liveCount > 0 ? 10_000 : 60_000;
+              },
+            },
+            (event, payloadJson, seq) => {
+              enqueueSSE({ event, id: String(seq), data: payloadJson });
+            },
+            (errMessage) => {
+              enqueueSSE({
+                event: 'streamError',
+                data: JSON.stringify({ message: errMessage }),
+              });
+            }
+          );
 
     const unsubDetail = watchGameId
       ? streamHub.subscribe(

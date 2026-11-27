@@ -149,6 +149,168 @@ const PLAYER_CN_MAP: Record<string, string> = {
   'Devin Vassell': '瓦塞尔',
   'Cooper Flagg': '弗拉格',
   'Yang Hansen': '杨瀚森',
+  'Jamal Murray': '贾马尔·穆雷',
+  'Aaron Gordon': '阿隆·戈登',
+  'Michael Porter Jr.': '小波特',
+  'Russell Westbrook': '威少',
+  'Christian Braun': '布劳恩',
+  'Payton Pritchard': '普理查德',
+  'Al Horford': '霍福德',
+  'Jarrett Allen': '贾勒特·阿伦',
+  'Max Strus': '斯特鲁斯',
+  'Caris LeVert': '勒韦尔',
+  'Ty Jerome': '泰·杰罗姆',
+  'Josh Hart': '约什·哈特',
+  'Miles McBride': '麦克布莱德',
+  'Mitchell Robinson': '米切尔·罗宾逊',
+  'Brook Lopez': '大洛佩斯',
+  'Bobby Portis': '波蒂斯',
+  'Khris Middleton': '米德尔顿',
+  'Myles Turner': '特纳',
+  'Andrew Nembhard': '内姆哈德',
+  'Bennedict Mathurin': '马瑟林',
+  'Jalen Suggs': '萨格斯',
+  'Moritz Wagner': '大瓦格纳',
+  'Jalen Johnson': '杰伦·约翰逊',
+  'Dyson Daniels': '戴森·丹尼尔斯',
+  'Zaccharie Risacher': '里萨谢',
+  'Clint Capela': '卡佩拉',
+  'De\'Andre Hunter': '亨特',
+  'Jalen Duren': '杜伦',
+  'Jaden Ivey': '艾维',
+  'Tobias Harris': '托拜厄斯·哈里斯',
+  'Malik Beasley': '比斯利',
+  'Ausar Thompson': '奥萨尔·汤普森',
+  'Immanuel Quickley': '奎克利',
+  'Gradey Dick': '迪克',
+  'Jakob Poeltl': '珀尔特尔',
+  'Nikola Vucevic': '武切维奇',
+  'Ayo Dosunmu': '道苏姆',
+  'Terry Rozier': '罗齐尔',
+  'Jaime Jaquez Jr.': '哈克斯',
+  'Nikola Jovic': '约维奇',
+  'Kel\'el Ware': '韦尔',
+  'Luguentz Dort': '多尔特',
+  'Isaiah Hartenstein': '哈尔滕施泰因',
+  'Alex Caruso': '卡鲁索',
+  'Cason Wallace': '华莱士',
+  'Aaron Wiggins': '阿隆·维金斯',
+  'Klay Thompson': '克莱·汤普森',
+  'P.J. Washington': 'PJ·华盛顿',
+  'Daniel Gafford': '加福德',
+  'Dereck Lively II': '莱夫利',
+  'Naji Marshall': '马绍尔',
+  'Quentin Grimes': '格莱姆斯',
+  'Rui Hachimura': '八村垒',
+  'D\'Angelo Russell': '拉塞尔',
+  'Dalton Knecht': '克内克特',
+  'Max Christie': '克里斯蒂',
+  'Norman Powell': '鲍威尔',
+  'Ivica Zubac': '祖巴茨',
+  'Derrick Jones Jr.': '小德里克·琼斯',
+  'Nicolas Batum': '巴图姆',
+  'Naz Reid': '纳兹·里德',
+  'Mike Conley': '康利',
+  'Donte DiVincenzo': '迪温琴佐',
+  'Brandin Podziemski': '波杰姆斯基',
+  'Moses Moody': '穆迪',
+  'Kevon Looney': '卢尼',
+  'Gary Payton II': '小佩顿',
+  'Jabari Smith Jr.': '小贾巴里',
+  'Tari Eason': '伊森',
+  'Reed Sheppard': '谢泼德',
+  'Steven Adams': '亚当斯',
+  'Zach Edey': '扎克·埃迪',
+  'Santi Aldama': '阿尔达马',
+  'Scotty Pippen Jr.': '小皮蓬',
+  'Jaylen Wells': '韦尔斯',
+  'Jusuf Nurkic': '努尔基奇',
+  'Tyus Jones': '泰厄斯·琼斯',
+  'Grayson Allen': '格雷森·阿伦',
+  'Royce O\'Neale': '奥尼尔',
+  'Ryan Dunn': '瑞安·邓恩',
+  'Keegan Murray': '基根·穆雷',
+  'Malik Monk': '蒙克',
+  'Kevin Huerter': '许尔特',
+  'Dejounte Murray': '德章泰·穆雷',
+  'CJ McCollum': '麦科勒姆',
+  'Trey Murphy III': '墨菲三世',
+  'Herbert Jones': '赫伯特·琼斯',
+  'Jeremy Sochan': '索汉',
+  'Harrison Barnes': '哈里森·巴恩斯',
+  'Keldon Johnson': '凯尔登·约翰逊',
+  'Keyonte George': '基昂特·乔治',
+  'Walker Kessler': '凯斯勒',
+  'Collin Sexton': '塞克斯顿',
+  'John Collins': '约翰·科林斯',
+  'Jerami Grant': '格兰特',
+  'Toumani Camara': '卡马拉',
+  'Donovan Clingan': '克林根',
+  'Alexandre Sarr': '萨尔',
+  'Bilal Coulibaly': '库利巴利',
+  'Kyle Kuzma': '库兹马',
+  'Jonas Valanciunas': '瓦兰丘纳斯',
+  'Jordan Clarkson': '克拉克森',
+  'Andre Drummond': '德拉蒙德',
+  'Davion Mitchell': '戴维恩·米切尔',
+  'Duncan Robinson': '邓肯·罗宾逊',
+  'Jared McCain': '麦凯恩',
+  'Kelly Oubre Jr.': '乌布雷',
+  'Caleb Martin': '凯莱布·马丁',
+  'Guerschon Yabusele': '亚布塞莱',
+  'Kyle Lowry': '洛瑞',
+  'Eric Gordon': '埃里克·戈登',
+  'Precious Achiuwa': '阿丘瓦',
+  'Cameron Payne': '佩恩',
+  'Sam Hauser': '豪泽',
+  'Luke Kornet': '科内特',
+  'Dean Wade': '迪恩·韦德',
+  'Isaac Okoro': '奥科罗',
+  'Obi Toppin': '托平',
+  'T.J. McConnell': '麦康奈尔',
+  'Aaron Nesmith': '内史密斯',
+  'Cole Anthony': '科尔·安东尼',
+  'Jonathan Isaac': '艾萨克',
+  'Wendell Carter Jr.': '小温德尔·卡特',
+  'Kentavious Caldwell-Pope': '波普',
+  'Goga Bitadze': '比塔泽',
+  'Bogdan Bogdanovic': '博格丹',
+  'Onyeka Okongwu': '奥孔古',
+  'Gary Trent Jr.': '特伦特',
+  'Taurean Prince': '普林斯',
+  'Kris Dunn': '克里斯·邓恩',
+  'Amir Coffey': '科菲',
+  'Terance Mann': '曼恩',
+  'Kevin Porter Jr.': '小凯文·波特',
+  'Gabe Vincent': '文森特',
+  'Jarred Vanderbilt': '范德比尔特',
+  'Jaxson Hayes': '海斯',
+  'Christian Wood': '伍德',
+  'Bronny James': '布朗尼',
+  'Dorian Finney-Smith': '芬尼-史密斯',
+  'Cameron Johnson': '卡梅隆·约翰逊',
+  'Ben Simmons': '本·西蒙斯',
+  'Nic Claxton': '克拉克斯顿',
+  'Bojan Bogdanovic': '博扬',
+  'Mark Williams': '马克·威廉姆斯',
+  'Miles Bridges': '迈尔斯·布里奇斯',
+  'Grant Williams': '格兰特·威廉姆斯',
+  'Tre Mann': '特雷·曼恩',
+  'Isaiah Stewart': '斯图尔特',
+  'Tim Hardaway Jr.': '小哈达威',
+  'Ron Holland II': '霍兰德',
+  'Lonzo Ball': '朗佐·鲍尔',
+  'Patrick Williams': '帕威',
+  'Matisse Thybulle': '塞布尔',
+  'Robert Williams III': '罗威',
+  'Cam Whitmore': '惠特摩尔',
+  'Bruce Brown': '布鲁斯·布朗',
+  'Kelly Olynyk': '奥利尼克',
+  'Zach Collins': '扎克·科林斯',
+  'Tre Jones': '特雷·琼斯',
+  'Julian Champagnie': '尚帕尼',
+  'Taylor Hendricks': '亨德里克斯',
+  'Nikola Topic': '托皮奇',
 };
 
 export function resolvePlayerCn(displayName = '', shortName = ''): string {
@@ -156,4 +318,231 @@ export function resolvePlayerCn(displayName = '', shortName = ''): string {
     return PLAYER_CN_MAP[displayName];
   }
   return shortName || displayName;
+}
+
+export type NbaInjurySeverityKey = 'out' | 'doubtful' | 'questionable' | 'probable';
+
+export function translateInjuryStatusCn(
+  rawStatus = '',
+  rawAbbr = ''
+): { severity: NbaInjurySeverityKey; statusCn: string } {
+  const s = rawStatus.trim().toLowerCase();
+  const a = rawAbbr.trim().toUpperCase();
+
+  if (s.includes('suspension') || s.includes('suspended') || a === 'SUSP') {
+    return { severity: 'out', statusCn: '禁赛缺阵' };
+  }
+  if (
+    s === 'out' ||
+    s.includes('out for') ||
+    s.includes('injured reserve') ||
+    a === 'O' ||
+    a === 'IR'
+  ) {
+    return { severity: 'out', statusCn: '缺阵' };
+  }
+  if (s.includes('doubtful') || a === 'D') {
+    return { severity: 'doubtful', statusCn: '大概率缺阵' };
+  }
+  if (s.includes('questionable') || a === 'Q') {
+    return { severity: 'questionable', statusCn: '出战成疑' };
+  }
+  if (s.includes('day-to-day') || s.includes('day to day') || s.includes('gtd') || a === 'DD') {
+    return { severity: 'questionable', statusCn: '每日观察' };
+  }
+  if (s.includes('probable') || a === 'P') {
+    return { severity: 'probable', statusCn: '大概率出战' };
+  }
+  return { severity: 'questionable', statusCn: '出战成疑' };
+}
+
+const INJURY_SIDE_MAP: Record<string, string> = {
+  left: '左',
+  right: '右',
+  both: '双侧',
+  bilateral: '双侧',
+};
+
+const INJURY_PART_MAP: Record<string, string> = {
+  ankle: '脚踝',
+  knee: '膝盖',
+  hamstring: '腿筋',
+  calf: '小腿',
+  foot: '足部',
+  toe: '脚趾',
+  groin: '腹股沟',
+  hip: '髋部',
+  quad: '股四头肌',
+  quadriceps: '股四头肌',
+  achilles: '跟腱',
+  shin: '胫骨',
+  thigh: '大腿',
+  leg: '腿部',
+  'lower leg': '小腿',
+  back: '腰背部',
+  'lower back': '下背部',
+  'upper back': '上背部',
+  shoulder: '肩部',
+  wrist: '手腕',
+  hand: '手部',
+  thumb: '拇指',
+  finger: '手指',
+  elbow: '手肘',
+  arm: '手臂',
+  forearm: '前臂',
+  neck: '颈部',
+  rib: '肋骨',
+  ribs: '肋骨',
+  chest: '胸部',
+  pectoral: '胸肌',
+  abdomen: '腹部',
+  abdominal: '腹部',
+  core: '核心肌群',
+  pelvis: '骨盆',
+  head: '头部',
+  face: '面部',
+  eye: '眼部',
+  nose: '鼻部',
+  jaw: '下颌',
+  tooth: '牙齿',
+  concussion: '脑震荡',
+  illness: '生病不适',
+  rest: '轮休',
+  personal: '个人事务',
+  'not injury related': '非伤病原因',
+  "coach's decision": '教练安排',
+  suspension: '联盟禁赛',
+  'g league': '发展联盟征召',
+};
+
+const INJURY_DETAIL_SUFFIX_SET = new Set([
+  '酸痛',
+  '扭伤',
+  '拉伤',
+  '挫伤',
+  '骨挫伤',
+  '骨折',
+  '撕裂',
+  '炎症',
+  '肿胀',
+  '痉挛',
+  '紧绷',
+  '脱臼',
+  '裂伤',
+  '术后恢复',
+  '肌腱炎',
+  '滑囊炎',
+]);
+
+const INJURY_DETAIL_MAP: Record<string, string> = {
+  soreness: '酸痛',
+  sprain: '扭伤',
+  strain: '拉伤',
+  contusion: '挫伤',
+  bruise: '挫伤',
+  'bone bruise': '骨挫伤',
+  fracture: '骨折',
+  'stress fracture': '应力性骨折',
+  'stress reaction': '应力性反应',
+  surgery: '术后恢复',
+  'post-op': '术后恢复',
+  tear: '撕裂',
+  torn: '撕裂',
+  acl: '前交叉韧带伤病',
+  mcl: '内侧副韧带伤病',
+  meniscus: '半月板伤病',
+  inflammation: '炎症',
+  swelling: '肿胀',
+  tendinitis: '肌腱炎',
+  tendinopathy: '肌腱炎',
+  bursitis: '滑囊炎',
+  'plantar fasciitis': '足底筋膜炎',
+  impingement: '撞击综合征',
+  spasms: '痉挛',
+  tightness: '紧绷',
+  dislocation: '脱臼',
+  subluxation: '半脱位',
+  laceration: '裂伤',
+  hyperextension: '过度伸展',
+  avulsion: '撕脱伤',
+  concussion: '脑震荡保护协议',
+  'concussion protocol': '脑震荡保护协议',
+  illness: '身体不适',
+  flu: '流感不适',
+  respiratory: '呼吸道不适',
+  stomach: '肠胃不适',
+  migraine: '偏头痛',
+  rest: '轮休',
+  'load management': '负荷管理',
+  'injury management': '伤病负荷管理',
+  'injury recovery': '伤愈恢复',
+  recovery: '伤病恢复',
+  conditioning: '体能恢复',
+  'return to competition reconditioning': '比赛体能恢复',
+  personal: '个人原因',
+  'personal reasons': '个人原因',
+  suspension: '禁赛',
+  'league suspension': '联盟禁赛',
+  'team suspension': '队内禁赛',
+};
+
+const NON_ANATOMICAL_PARTS = new Set([
+  '脑震荡',
+  '生病不适',
+  '轮休',
+  '个人事务',
+  '非伤病原因',
+  '教练安排',
+  '联盟禁赛',
+  '发展联盟征召',
+]);
+
+export function translateInjuryReasonCn(details: any): string {
+  if (!details || typeof details !== 'object') {
+    return '伤病观察';
+  }
+  const rawSide = String(details.side || '').trim().toLowerCase();
+  const rawType = String(details.type || details.location || '').trim();
+  const rawDetail = String(details.detail || '').trim();
+
+  const sideCn = INJURY_SIDE_MAP[rawSide] || '';
+  const typeLower = rawType.toLowerCase();
+  const detailLower = rawDetail.toLowerCase();
+
+  const partCn = INJURY_PART_MAP[typeLower] || '';
+  const isUnspecifiedDetail =
+    !detailLower ||
+    detailLower === 'not specified' ||
+    detailLower === 'unspecified' ||
+    detailLower === 'none' ||
+    detailLower === 'other';
+
+  const condCn = isUnspecifiedDetail ? '' : INJURY_DETAIL_MAP[detailLower] || '';
+
+  if (partCn && condCn) {
+    if (partCn === condCn || (partCn === '生病不适' && condCn.includes('不适'))) {
+      return condCn;
+    }
+    if (INJURY_DETAIL_SUFFIX_SET.has(condCn)) {
+      return `${sideCn}${partCn}${condCn}`;
+    }
+    return `${sideCn}${partCn} · ${condCn}`;
+  }
+
+  if (partCn) {
+    if (NON_ANATOMICAL_PARTS.has(partCn)) {
+      return partCn;
+    }
+    return `${sideCn}${partCn}伤势`;
+  }
+
+  if (condCn) {
+    return `${sideCn}${condCn}`;
+  }
+
+  if (rawType && !/not specified/i.test(rawType)) {
+    return `${sideCn}${rawType}`;
+  }
+
+  return '伤病观察';
 }

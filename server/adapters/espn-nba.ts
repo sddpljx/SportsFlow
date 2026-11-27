@@ -1,9 +1,19 @@
 import type {
   GameDetailResponse,
   GameFlowSummary,
+  GamePreviewData,
   GameState,
+  InjurySeverity,
   LeadFlowPoint,
+  NbaHighlightKind,
+  NbaInjuryItem,
+  NbaPlayItem,
+  NbaRecentGameItem,
+  NbaSeasonLeaderItem,
+  NbaSeasonSeriesGame,
+  NbaSeasonSeriesSummary,
   NbaShotPoint,
+  NbaTeamPreviewProfile,
   NormalizedGame,
   PlayerGameLogItem,
   PlayerGameLogResponse,
@@ -15,10 +25,17 @@ import type {
   TeamComparisonStat,
   TeamSide,
   TopPerformer,
+  UpcomingDateGroup,
+  UpcomingScoreboardResponse,
   WinProbPoint,
 } from '../../src/types/nba';
 import { apiCache } from '../cache';
-import { resolvePlayerCn, resolveTeamMeta } from '../nba-dict';
+import {
+  resolvePlayerCn,
+  resolveTeamMeta,
+  translateInjuryReasonCn,
+  translateInjuryStatusCn,
+} from '../nba-dict';
 
 const ESPN_SCOREBOARD_URL =
   'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard';
@@ -122,11 +139,14 @@ function normalizeTeamSide(comp: any): TeamSide {
     records[0]?.summary ||
     '';
 
-  const catLabels: Record<string, string> = {
-    points: '得分',
-    rebounds: '篮板',
-    assists: '助攻',
-    rating: '综合',
+  const catDefs: Record<string, { category: TopPerformer['category']; labelCn: string }> = {
+    points: { category: 'points', labelCn: '得分' },
+    rebounds: { category: 'rebounds', labelCn: '篮板' },
+    assists: { category: 'assists', labelCn: '助攻' },
+    rating: { category: 'rating', labelCn: '综合' },
+    pointsPerGame: { category: 'points', labelCn: '场均得分' },
+    reboundsPerGame: { category: 'rebounds', labelCn: '场均篮板' },
+    assistsPerGame: { category: 'assists', labelCn: '场均助攻' },
   };
 
   const topPerformers: TopPerformer[] = [];
@@ -134,15 +154,16 @@ function normalizeTeamSide(comp: any): TeamSide {
     for (const l of comp.leaders) {
       const cat = l?.name;
       const top = l?.leaders?.[0];
-      if (!top || !catLabels[cat]) continue;
+      const def = cat ? catDefs[cat] : undefined;
+      if (!top || !def) continue;
       const ath = top.athlete || {};
       topPerformers.push({
         id: ath.id ? String(ath.id) : undefined,
         name: ath.displayName || '',
         nameCn: resolvePlayerCn(ath.displayName, ath.shortName),
         headshot: ath.headshot?.href || (typeof ath.headshot === 'string' ? ath.headshot : undefined),
-        category: cat,
-        labelCn: catLabels[cat],
+        category: def.category,
+        labelCn: def.labelCn,
         value: String(top.displayValue ?? ''),
       });
     }
@@ -165,6 +186,144 @@ function normalizeTeamSide(comp: any): TeamSide {
     winner: Boolean(comp?.winner),
     linescores,
     topPerformers,
+  };
+}
+
+function describeShotMoveCn(combined: string, pts: 2 | 3, distFt: number): string {
+  if (/dunk/i.test(combined)) {
+    if (/alley\s*-?\s*oop/i.test(combined)) return '空接暴扣';
+    if (/putback|tip/i.test(combined)) return '单臂补扣';
+    if (/driving/i.test(combined)) return '突破暴扣';
+    if (/running|fast\s*break/i.test(combined)) return '快攻暴扣';
+    return '双手暴扣';
+  }
+  if (/layup|finger roll/i.test(combined)) {
+    if (/alley\s*-?\s*oop/i.test(combined)) return '空接上篮';
+    if (/finger roll/i.test(combined)) return '突破挑篮';
+    if (/driving/i.test(combined)) return '突破上篮';
+    if (/cutting/i.test(combined)) return '空切上篮';
+    if (/running|fast\s*break/i.test(combined)) return '快攻上篮';
+    if (/reverse/i.test(combined)) return '反手上篮';
+    return '上篮';
+  }
+  if (/tip|putback/i.test(combined)) return '补篮';
+  if (/hook/i.test(combined)) return /turnaround/i.test(combined) ? '转身勾手' : '勾手';
+  if (/floating|floater/i.test(combined)) {
+    return /driving/i.test(combined) ? '突破抛投' : '抛投';
+  }
+  if (/step\s*back/i.test(combined)) {
+    return pts === 3 ? '撤步三分' : '撤步跳投';
+  }
+  if (/pullup|pull-up/i.test(combined)) {
+    return pts === 3 ? '急停三分' : '急停中投';
+  }
+  if (/turnaround/i.test(combined) && /fadeaway/i.test(combined)) {
+    return '转身后仰跳投';
+  }
+  if (/fadeaway/i.test(combined)) return '后仰跳投';
+  if (/running/i.test(combined) && pts === 3) return '追身三分';
+  if (/bank/i.test(combined)) return pts === 3 ? '打板三分' : '擦板投篮';
+  if (pts === 3) return distFt >= 28 ? '超远三分' : '三分跳投';
+  if (distFt > 0 && distFt <= 6) return '篮下强攻';
+  return '中距离跳投';
+}
+
+function parseLiveSituation(
+  comp: any,
+  state: GameState,
+  period: number,
+  displayClock: string,
+  away: TeamSide,
+  home: TeamSide
+): {
+  lastAction?: string;
+  scoringSide?: 'away' | 'home';
+  winProbHome?: number;
+  lastHighlight?: NbaHighlightKind;
+} {
+  if (state !== 'in') return {};
+  const sit = comp?.situation;
+  if (!sit) return {};
+
+  let winProbHome: number | undefined;
+  const rawWp =
+    sit?.lastPlay?.probability?.homeWinPercentage ??
+    sit?.probability?.homeWinPercentage;
+  if (typeof rawWp === 'number' && Number.isFinite(rawWp)) {
+    const pct = rawWp <= 1.001 ? rawWp * 100 : rawWp;
+    winProbHome = Math.min(99, Math.max(1, Math.round(pct)));
+  }
+
+  const lp = sit?.lastPlay;
+  if (!lp || !lp.text) {
+    return { winProbHome };
+  }
+
+  const rawText = String(lp.text || '');
+  const typeText = String(lp?.type?.text || '');
+  const combined = `${typeText} ${rawText}`;
+  const scoreVal = Number(lp.scoreValue || 0);
+  const teamId = String(lp?.team?.id || '');
+  const side: 'away' | 'home' | undefined =
+    teamId === away.id ? 'away' : teamId === home.id ? 'home' : undefined;
+  const teamObj = side === 'away' ? away : side === 'home' ? home : undefined;
+
+  const ath = lp?.athletesInvolved?.[0];
+  const actorCn = ath
+    ? resolvePlayerCn(ath.displayName || '', ath.shortName || '')
+    : '';
+  const prefix = teamObj
+    ? actorCn
+      ? `${teamObj.nameCn} · ${actorCn} `
+      : `${teamObj.nameCn} `
+    : actorCn
+    ? `${actorCn} `
+    : '';
+
+  const distMatch = combined.match(/(\d+)\s*-\s*foot/i);
+  const distFt = distMatch ? Number(distMatch[1]) : 0;
+  const distPrefix = distFt >= 16 ? `${distFt}尺` : '';
+
+  let lastAction = '';
+  let lastHighlight: NbaHighlightKind | undefined;
+  const remSec = clockToRemSec(displayClock, period);
+
+  if (scoreVal >= 2 || (/makes|made/i.test(rawText) && !/free throw/i.test(combined))) {
+    const pts: 2 | 3 =
+      scoreVal === 3 || /three point|3-pt|3pt/i.test(combined) ? 3 : 2;
+    const move = describeShotMoveCn(combined, pts, distFt);
+    lastAction = `${prefix}${distPrefix}${move}命中 +${pts}`;
+    if (period >= 4 && remSec <= 180) lastHighlight = 'clutch';
+    else if (/暴扣/.test(move)) lastHighlight = 'dunk';
+    else if (pts === 3 && distFt >= 27) lastHighlight = 'deep_three';
+    else if (pts === 3) lastHighlight = 'three';
+  } else if (scoreVal === 1 || (/free throw/i.test(combined) && /makes/i.test(rawText))) {
+    lastAction = `${prefix}罚球稳稳命中 +1`;
+  } else if (/misses|missed/i.test(rawText)) {
+    if (/free throw/i.test(combined)) {
+      lastAction = `${prefix}罚球不中`;
+    } else {
+      const pts: 2 | 3 = /three point|3-pt|3pt/i.test(combined) ? 3 : 2;
+      const move = describeShotMoveCn(combined, pts, distFt);
+      lastAction = `${prefix}${distPrefix}${move}偏出`;
+    }
+  } else if (/rebound/i.test(combined)) {
+    lastAction = `${prefix}${/offensive/i.test(combined) ? '拼下前场篮板' : '保护防守篮板'}`;
+  } else if (/timeout/i.test(combined)) {
+    lastAction = `${teamObj?.nameCn || '官方'} 请求暂停`;
+  } else if (/turnover|bad pass|traveling|lost ball/i.test(combined)) {
+    lastAction = /steal/i.test(combined) ? `${prefix}球权转换 · 抢断反击` : `${prefix}出现失误`;
+  } else if (/foul/i.test(combined)) {
+    lastAction = `${prefix}犯规`;
+  } else {
+    lastAction = `${teamObj ? `${teamObj.nameCn} · ` : ''}场上攻防转换`;
+  }
+
+  return {
+    lastAction,
+    scoringSide: scoreVal > 0 ? side : undefined,
+    winProbHome,
+    lastHighlight,
   };
 }
 
@@ -199,6 +358,8 @@ function normalizeEvent(ev: any): NormalizedGame | null {
     home.score = null;
   }
 
+  const liveExtra = parseLiveSituation(comp, state, period, displayClock, away, home);
+
   return {
     id: String(ev.id),
     startTimeIso: ev.date,
@@ -217,6 +378,7 @@ function normalizeEvent(ev: any): NormalizedGame | null {
     away,
     home,
     venue: comp.venue?.fullName,
+    ...liveExtra,
   };
 }
 
@@ -439,7 +601,7 @@ export async function getScoreboardByBeijingDate(
   const usPrevDay = toCompactDate(shiftDate(beijingDate, -1));
   const usSameDay = toCompactDate(beijingDate);
 
-  const cacheKey = `nba:scoreboard:bj:${beijingDate}`;
+  const cacheKey = `nba:scoreboard:bj:v3:${beijingDate}`;
   const {
     data: baseGames,
     fromCache,
@@ -528,6 +690,124 @@ export async function getScoreboardByBeijingDate(
     fetchedAt: new Date().toISOString(),
     fromCache: simulate ? false : fromCache,
     immutable: simulate ? false : immutable,
+  };
+}
+
+export async function getUpcomingScoreboard(
+  simulate = false
+): Promise<UpcomingScoreboardResponse> {
+  const todayBj = getTodayBeijingDate();
+
+  // Fetch yesterday + today + next 4 days in parallel (shares underlying US date cache!)
+  const initialDates = [
+    shiftDate(todayBj, -2),
+    shiftDate(todayBj, -1),
+    todayBj,
+    shiftDate(todayBj, 1),
+    shiftDate(todayBj, 2),
+    shiftDate(todayBj, 3),
+    shiftDate(todayBj, 4),
+  ];
+
+  const boards = await Promise.all(
+    initialDates.map((d) => getScoreboardByBeijingDate(d, false))
+  );
+
+  // Locate most recent date that has completed games (for 1-click replay discovery!)
+  let recentCompletedDate: string | null = null;
+  let recentCompletedCount = 0;
+  for (const d of [todayBj, shiftDate(todayBj, -1), shiftDate(todayBj, -2)]) {
+    const b = boards.find((x) => x.date === d);
+    const postCount = b ? b.games.filter((g) => g.state === 'post').length : 0;
+    if (postCount > 0) {
+      recentCompletedDate = d;
+      recentCompletedCount = postCount;
+      break;
+    }
+  }
+
+  const forwardBoards = boards.slice(2); // todayBj .. +4
+  const seenIds = new Set<string>();
+  const liveGames: NormalizedGame[] = [];
+  const upcomingGames: NormalizedGame[] = [];
+
+  // Also include any late game from yesterday that is still live ('in')
+  const yesterdayBoard = boards[1];
+  for (const g of yesterdayBoard.games) {
+    if (g.state === 'in' && !seenIds.has(g.id)) {
+      seenIds.add(g.id);
+      liveGames.push(g);
+    }
+  }
+
+  for (const b of forwardBoards) {
+    for (const g of b.games) {
+      if (seenIds.has(g.id)) continue;
+      if (g.state === 'in') {
+        seenIds.add(g.id);
+        liveGames.push(g);
+      } else if (g.state === 'pre') {
+        seenIds.add(g.id);
+        upcomingGames.push(g);
+      }
+    }
+  }
+
+  // If multi-day break (e.g. All-Star break), extend scan +5..+8 days automatically
+  if (liveGames.length + upcomingGames.length < 6) {
+    const extraDates = [5, 6, 7, 8].map((off) => shiftDate(todayBj, off));
+    const extraBoards = await Promise.all(
+      extraDates.map((d) => getScoreboardByBeijingDate(d, false))
+    );
+    for (const b of extraBoards) {
+      for (const g of b.games) {
+        if (seenIds.has(g.id)) continue;
+        if (g.state === 'in') {
+          seenIds.add(g.id);
+          liveGames.push(g);
+        } else if (g.state === 'pre') {
+          seenIds.add(g.id);
+          upcomingGames.push(g);
+        }
+      }
+    }
+  }
+
+  liveGames.sort((a, b) => a.startTimeIso.localeCompare(b.startTimeIso));
+  upcomingGames.sort((a, b) => a.startTimeIso.localeCompare(b.startTimeIso));
+
+  let finalLive = liveGames;
+  let finalUpcoming = upcomingGames;
+
+  if (simulate && finalLive.length === 0 && finalUpcoming.length > 0) {
+    const simSlice = finalUpcoming.slice(0, Math.min(3, finalUpcoming.length));
+    finalLive = simSlice.map((g) => stepSimForGame(g));
+    finalUpcoming = finalUpcoming.slice(simSlice.length);
+  } else if (simulate && finalLive.length > 0) {
+    finalLive = finalLive.map((g) => stepSimForGame(g));
+  }
+
+  const groupMap = new Map<string, NormalizedGame[]>();
+  for (const g of finalUpcoming) {
+    const arr = groupMap.get(g.beijingDate) || [];
+    arr.push(g);
+    groupMap.set(g.beijingDate, arr);
+  }
+
+  const upcomingGroups: UpcomingDateGroup[] = Array.from(groupMap.entries()).map(
+    ([date, games]) => ({ date, games })
+  );
+
+  return {
+    todayBeijing: todayBj,
+    liveGames: finalLive,
+    upcomingGroups,
+    totalUpcoming: finalUpcoming.length,
+    liveCount: finalLive.length,
+    recentCompletedDate,
+    recentCompletedCount,
+    simulate,
+    fetchedAt: new Date().toISOString(),
   };
 }
 
@@ -669,6 +949,13 @@ function formatShotActionCn(
   return `${namePrefix}${distPrefix}${move}${resultCn}`;
 }
 
+interface RosterPlayerMeta {
+  id: string;
+  nameCn: string;
+  headshot?: string;
+  side: 'away' | 'home';
+}
+
 function parsePlaysForVisuals(
   rawPlays: any[],
   game: NormalizedGame,
@@ -678,16 +965,40 @@ function parsePlaysForVisuals(
   shots: NbaShotPoint[];
   leadFlow: LeadFlowPoint[];
   flowSummary: GameFlowSummary;
+  plays: NbaPlayItem[];
 } {
-  const playerMap = new Map<string, { nameCn: string; side: 'away' | 'home' }>();
-  for (const p of awayPlayers) {
-    playerMap.set(p.id, { nameCn: p.nameCn, side: 'away' });
-  }
-  for (const p of homePlayers) {
-    playerMap.set(p.id, { nameCn: p.nameCn, side: 'home' });
-  }
+  const playerMap = new Map<string, RosterPlayerMeta>();
+  const nameToMeta = new Map<string, RosterPlayerMeta>();
+
+  const registerRoster = (list: PlayerStatLine[], side: 'away' | 'home') => {
+    for (const p of list) {
+      const meta: RosterPlayerMeta = {
+        id: p.id,
+        nameCn: p.nameCn,
+        headshot:
+          p.headshot ||
+          (/^\d+$/.test(p.id)
+            ? `https://a.espncdn.com/i/headshots/nba/players/full/${p.id}.png`
+            : undefined),
+        side,
+      };
+      playerMap.set(p.id, meta);
+      if (p.name) nameToMeta.set(p.name.toLowerCase(), meta);
+      if (p.shortName) nameToMeta.set(p.shortName.toLowerCase(), meta);
+    }
+  };
+  registerRoster(awayPlayers, 'away');
+  registerRoster(homePlayers, 'home');
+
+  const resolveByRawName = (rawName: string): RosterPlayerMeta | string => {
+    const clean = rawName.trim().replace(/\s+/g, ' ');
+    const hit = nameToMeta.get(clean.toLowerCase());
+    if (hit) return hit;
+    return resolvePlayerCn(clean, clean);
+  };
 
   const shots: NbaShotPoint[] = [];
+  const plays: NbaPlayItem[] = [];
   const rawScoringTimeline: LeadFlowPoint[] = [
     { sec: 0, period: 1, clock: '12:00', awayScore: 0, homeScore: 0, margin: 0 },
   ];
@@ -708,91 +1019,433 @@ function parsePlaysForVisuals(
     if (
       Number.isFinite(aScore) &&
       Number.isFinite(hScore) &&
-      (aScore !== prevAway || hScore !== prevHome) &&
       aScore >= prevAway &&
       hScore >= prevHome
     ) {
+      if (aScore !== prevAway || hScore !== prevHome) {
+        rawScoringTimeline.push({
+          sec,
+          period,
+          clock,
+          awayScore: aScore,
+          homeScore: hScore,
+          margin: hScore - aScore,
+        });
+      }
       prevAway = aScore;
       prevHome = hScore;
-      rawScoringTimeline.push({
-        sec,
-        period,
-        clock,
-        awayScore: aScore,
-        homeScore: hScore,
-        margin: hScore - aScore,
-      });
     }
 
-    // Parse spatial field-goal shot attempts (exclude 1-pt free throws)
-    if (!p.shootingPlay) continue;
-    const typeText = String(p?.type?.text || '');
-    const playText = String(p?.text || '');
-    if (/free throw/i.test(typeText) || /free throw/i.test(playText)) continue;
-    if (Number(p?.pointsAttempted) === 1 || Number(p?.scoreValue) === 1) continue;
+    const typeText = String(p?.type?.text || '').trim();
+    const playText = String(p?.text || '').trim();
+    const combined = `${typeText} ${playText}`;
 
-    const rawX = Number(p?.coordinate?.x);
-    const rawY = Number(p?.coordinate?.y);
-    if (
-      !Number.isFinite(rawX) ||
-      !Number.isFinite(rawY) ||
-      Math.abs(rawX) > 150 ||
-      Math.abs(rawY) > 150 ||
-      rawX < -10 ||
-      rawY < -10
+    const p0Id = String(p?.participants?.[0]?.athlete?.id || '');
+    const p1Id = String(p?.participants?.[1]?.athlete?.id || '');
+    const p0Meta = p0Id ? playerMap.get(p0Id) : undefined;
+    const p1Meta = p1Id ? playerMap.get(p1Id) : undefined;
+
+    const teamId = String(p?.team?.id || '');
+    let side: 'away' | 'home' | undefined =
+      p0Meta?.side ||
+      (teamId === game.away.id
+        ? 'away'
+        : teamId === game.home.id
+        ? 'home'
+        : undefined);
+    const teamNameCn =
+      side === 'away' ? game.away.nameCn : side === 'home' ? game.home.nameCn : '';
+
+    const isFreeThrow =
+      /free throw/i.test(combined) ||
+      Number(p?.pointsAttempted) === 1 ||
+      Number(p?.scoreValue) === 1;
+
+    // Spatial coordinates for field-goal attempts
+    let shotCoord: { x: number; y: number } | undefined;
+    let distFt = 0;
+    const distMatch = combined.match(/(\d+)\s*-\s*foot/i);
+    if (distMatch) distFt = Number(distMatch[1]) || 0;
+
+    if (p.shootingPlay && !isFreeThrow) {
+      const rawX = Number(p?.coordinate?.x);
+      const rawY = Number(p?.coordinate?.y);
+      if (
+        Number.isFinite(rawX) &&
+        Number.isFinite(rawY) &&
+        Math.abs(rawX) <= 150 &&
+        Math.abs(rawY) <= 150 &&
+        rawX >= -10 &&
+        rawY >= -10
+      ) {
+        let x = rawX;
+        let y = rawY;
+        const isLongHeave = /\b([5-9]\d)-foot/i.test(playText);
+        if (y > 47 && !isLongHeave) {
+          x = 50 - rawX;
+          y = 83.5 - rawY;
+        }
+        x = Math.round(Math.max(0.6, Math.min(49.4, x)) * 10) / 10;
+        y = Math.round(Math.max(-4.2, Math.min(41.5, y)) * 10) / 10;
+        shotCoord = { x, y };
+        if (!distFt) {
+          distFt = Math.round(Math.hypot(x - 25, Math.max(0, y)));
+        }
+
+        const made = Boolean(p.scoringPlay);
+        const isThree =
+          Number(p?.pointsAttempted) === 3 ||
+          Number(p?.scoreValue) === 3 ||
+          /three point|3-pt|3pt/i.test(combined);
+        const pts: 2 | 3 = isThree ? 3 : 2;
+        const shotSide: 'away' | 'home' = side || 'away';
+        const zone: ShotZone =
+          pts === 3
+            ? 'three'
+            : Math.abs(x - 25) <= 8.2 && y <= 14.2
+            ? 'paint'
+            : 'midrange';
+        const remSec = clockToRemSec(clock, period);
+        const isClutch = period >= 4 && remSec <= 300;
+
+        shots.push({
+          id: String(p.id || `shot-${i}`),
+          period,
+          clock,
+          side: shotSide,
+          playerId: p0Id,
+          playerNameCn: p0Meta?.nameCn || '',
+          x,
+          y,
+          made,
+          pts,
+          zone,
+          text: formatShotActionCn(p0Meta?.nameCn || '', pts, made, playText, typeText),
+          isClutch,
+        });
+      }
+    }
+
+    // Build structured Chinese Play-by-Play item
+    if (!playText && !typeText) continue;
+    if (/official tv timeout/i.test(combined)) continue;
+
+    const made = Boolean(p.scoringPlay);
+    const rawScoreVal = Number(p?.scoreValue || 0);
+    let scoreValue = made
+      ? rawScoreVal > 0
+        ? rawScoreVal
+        : isFreeThrow
+        ? 1
+        : /three point|3-pt|3pt/i.test(combined)
+        ? 3
+        : 2
+      : 0;
+
+    let textCn = '';
+    let actorMeta: RosterPlayerMeta | undefined = p0Meta;
+    let assistNameCn: string | undefined;
+
+    const blockMatch = playText.match(/^(.+?)\s+blocks\s+(.+?)\s*(?:'s|’s|\s+two|\s+three|\s+driving|\s+running|\s+jump|\s+layup|\s+dunk)/i);
+
+    if (blockMatch && !made) {
+      const blockerResolved = resolveByRawName(blockMatch[1]);
+      const shooterResolved = resolveByRawName(blockMatch[2]);
+      const blockerCn =
+        typeof blockerResolved === 'string' ? blockerResolved : blockerResolved.nameCn;
+      const shooterCn =
+        typeof shooterResolved === 'string' ? shooterResolved : shooterResolved.nameCn;
+      if (typeof blockerResolved !== 'string') {
+        actorMeta = blockerResolved;
+        side = blockerResolved.side;
+      }
+      const isThree = /three point|3-pt|3pt/i.test(combined);
+      const moveCn = describeShotMoveCn(combined, isThree ? 3 : 2, distFt);
+      textCn = `${blockerCn} 送出遮天大帽，扇飞 ${shooterCn} 的${moveCn}！`;
+    } else if (p.shootingPlay && !isFreeThrow) {
+      const isThree =
+        scoreValue === 3 ||
+        Number(p?.pointsAttempted) === 3 ||
+        /three point|3-pt|3pt/i.test(combined);
+      const pts: 2 | 3 = isThree ? 3 : 2;
+      if (made) scoreValue = pts;
+
+      const moveCn = describeShotMoveCn(combined, pts, distFt);
+      const distLabel = distFt >= 16 ? `${distFt}尺` : '';
+      const shooterCn = actorMeta?.nameCn || teamNameCn || '球员';
+
+      if (made && /assists?/i.test(playText)) {
+        if (p1Meta) {
+          assistNameCn = p1Meta.nameCn;
+        } else {
+          const astMatch = playText.match(/\(([^)]+?)\s+assists?\)/i);
+          if (astMatch) {
+            const r = resolveByRawName(astMatch[1]);
+            assistNameCn = typeof r === 'string' ? r : r.nameCn;
+          }
+        }
+      }
+
+      if (made) {
+        const flavor = /暴扣/.test(moveCn)
+          ? '炸裂得手！'
+          : pts === 3 && distFt >= 28
+          ? '穿云箭空心入网！'
+          : pts === 3
+          ? '手起刀落命中！'
+          : '稳稳命中';
+        textCn = `${shooterCn} ${distLabel}${moveCn}${flavor}${
+          assistNameCn ? `（${assistNameCn} 助攻）` : ''
+        }`;
+      } else {
+        textCn = `${shooterCn} ${distLabel}${moveCn}弹筐不中`;
+      }
+    } else if (isFreeThrow) {
+      const shooterCn = actorMeta?.nameCn || teamNameCn || '球员';
+      const ofMatch = combined.match(/(\d+)\s+of\s+(\d+)/i);
+      const ofLabel = ofMatch ? ` (${ofMatch[1]}/${ofMatch[2]})` : '';
+      const ftKind = /technical/i.test(combined)
+        ? '技术罚球'
+        : /flagrant|clear path/i.test(combined)
+        ? '违体罚球'
+        : '罚球';
+      if (made) {
+        scoreValue = 1;
+        textCn = `${shooterCn} ${ftKind}${ofLabel}稳稳命中`;
+      } else {
+        textCn = `${shooterCn} ${ftKind}${ofLabel}不中`;
+      }
+    } else if (/rebound/i.test(combined)) {
+      const isOff = /offensive/i.test(combined);
+      if (actorMeta) {
+        textCn = isOff
+          ? `${actorMeta.nameCn} 拼下关键前场篮板`
+          : `${actorMeta.nameCn} 保护下防守篮板`;
+      } else {
+        textCn = `${teamNameCn || '球队'} ${isOff ? '前场团队篮板' : '团队防守篮板'}`;
+      }
+    } else if (
+      /turnover|traveling|bad pass|lost ball|shot clock|out of bounds|backcourt|double dribble|palming|3-second|5-second|8-second|goaltending/i.test(
+        combined
+      )
     ) {
+      if (/goaltending/i.test(combined)) {
+        textCn = `${actorMeta?.nameCn || teamNameCn} 干扰球违例`;
+      } else if (/steals?/i.test(playText)) {
+        let stealerCn = p1Meta?.nameCn || '';
+        if (p1Meta) {
+          side = p1Meta.side;
+          actorMeta = p1Meta;
+        } else {
+          const stMatch = playText.match(/\(([^)]+?)\s+steals?\)/i);
+          if (stMatch) {
+            const r = resolveByRawName(stMatch[1]);
+            if (typeof r !== 'string') {
+              stealerCn = r.nameCn;
+              side = r.side;
+              actorMeta = r;
+            } else {
+              stealerCn = r;
+            }
+          }
+        }
+        const victimCn = p0Meta?.nameCn || '对手';
+        textCn = stealerCn
+          ? `${stealerCn} 鬼手抢断！（造成 ${victimCn} 失误）`
+          : `${victimCn} 传控失误被断`;
+      } else if (/shot clock/i.test(combined)) {
+        textCn = `${teamNameCn || '进攻方'} 24秒进攻违例`;
+      } else if (/traveling/i.test(combined)) {
+        textCn = `${actorMeta?.nameCn || teamNameCn} 走步违例`;
+      } else if (/bad pass/i.test(combined)) {
+        textCn = `${actorMeta?.nameCn || teamNameCn} 传球失误`;
+      } else if (/out of bounds|step out/i.test(combined)) {
+        textCn = `${actorMeta?.nameCn || teamNameCn} 踩线/出界失误`;
+      } else {
+        textCn = `${actorMeta?.nameCn || teamNameCn || '球队'} 进攻失误`;
+      }
+    } else if (/foul/i.test(combined)) {
+      const fActor = actorMeta?.nameCn || teamNameCn || '球员';
+      if (/offensive|charge/i.test(combined)) textCn = `${fActor} 进攻犯规`;
+      else if (/flagrant/i.test(combined)) textCn = `${fActor} 恶意犯规`;
+      else if (/technical/i.test(combined)) textCn = `${fActor} 技术犯规`;
+      else if (/shooting/i.test(combined)) textCn = `${fActor} 投篮犯规`;
+      else if (/loose ball/i.test(combined)) textCn = `${fActor} 无球争抢犯规`;
+      else textCn = `${fActor} 个人犯规`;
+    } else if (/substitution|enters the game/i.test(combined)) {
+      let inCn = p0Meta?.nameCn || '';
+      let outCn = p1Meta?.nameCn || '';
+      if (!inCn || !outCn) {
+        const subMatch = playText.match(/^(.+?)\s+enters the game for\s+(.+)$/i);
+        if (subMatch) {
+          const rIn = resolveByRawName(subMatch[1]);
+          const rOut = resolveByRawName(subMatch[2]);
+          inCn = inCn || (typeof rIn === 'string' ? rIn : rIn.nameCn);
+          outCn = outCn || (typeof rOut === 'string' ? rOut : rOut.nameCn);
+        }
+      }
+      if (inCn && outCn) {
+        textCn = `阵容轮换：${inCn} 替换 ${outCn} 登场`;
+      } else if (inCn) {
+        textCn = `阵容轮换：${inCn} 替补登场`;
+      } else {
+        continue;
+      }
+    } else if (/timeout/i.test(combined)) {
+      textCn = `${teamNameCn || '官方'} 请求暂停调整`;
+    } else if (/jump\s*ball/i.test(combined)) {
+      textCn = period === 1 ? '中圈跳球，本场比赛正式开打！' : '争球回合';
+      side = undefined;
+    } else if (/end\s*(of)?\s*(game|4th quarter)/i.test(combined) && period >= 4 && clockToRemSec(clock, period) === 0) {
+      textCn = period > 4 ? `加时赛结束，全场战罢` : `第 4 节比赛结束`;
+      side = undefined;
+    } else if (/end\s*(of)?\s*(period|quarter|half)/i.test(combined)) {
+      const pLabel = period === 2 ? '上半场' : period <= 4 ? `第 ${period} 节` : `加时赛 OT${period - 4}`;
+      textCn = `${pLabel}比赛结束`;
+      side = undefined;
+    } else if (/start\s*(of)?\s*(period|quarter|half)/i.test(combined)) {
+      const pLabel = period <= 4 ? `第 ${period} 节` : `加时赛 OT${period - 4}`;
+      textCn = `${pLabel}比赛开始`;
+      side = undefined;
+    } else {
       continue;
     }
 
-    let x = rawX;
-    let y = rawY;
-    const isLongHeave = /\b([5-9]\d)-foot/i.test(playText);
-    if (y > 47 && !isLongHeave) {
-      // Fold full-court opposite-end coordinates onto standard [0..50] x [-4..42] half-court
-      x = 50 - rawX;
-      y = 83.5 - rawY;
+    // Deduplicate identical consecutive period boundary notices
+    const prevPlay = plays[plays.length - 1];
+    if (prevPlay && prevPlay.textCn === textCn && prevPlay.clock === clock && prevPlay.period === period) {
+      continue;
     }
-    x = Math.round(Math.max(0.6, Math.min(49.4, x)) * 10) / 10;
-    y = Math.round(Math.max(-4.2, Math.min(41.5, y)) * 10) / 10;
 
-    const participantId = String(p?.participants?.[0]?.athlete?.id || '');
-    const pMeta = participantId ? playerMap.get(participantId) : undefined;
-    const teamId = String(p?.team?.id || '');
-    const side: 'away' | 'home' =
-      pMeta?.side ||
-      (teamId === game.away.id ? 'away' : teamId === game.home.id ? 'home' : 'away');
-
-    const made = Boolean(p.scoringPlay);
-    const isThree =
-      Number(p?.pointsAttempted) === 3 ||
-      Number(p?.scoreValue) === 3 ||
-      /three point|3-pt|3pt/i.test(`${typeText} ${playText}`);
-    const pts: 2 | 3 = isThree ? 3 : 2;
-    const zone: ShotZone =
-      pts === 3
-        ? 'three'
-        : Math.abs(x - 25) <= 8.2 && y <= 14.2
-        ? 'paint'
-        : 'midrange';
-
-    const remSec = clockToRemSec(clock, period);
-    const isClutch = period >= 4 && remSec <= 300;
-
-    shots.push({
-      id: String(p.id || `shot-${i}`),
+    plays.push({
+      id: String(p.id || `play-${i}`),
+      seq: plays.length,
       period,
       clock,
+      sec,
       side,
-      playerId: participantId,
-      playerNameCn: pMeta?.nameCn || '',
-      x,
-      y,
-      made,
-      pts,
-      zone,
-      text: formatShotActionCn(pMeta?.nameCn || '', pts, made, playText, typeText),
-      isClutch,
+      playerId: actorMeta?.id,
+      playerNameCn: actorMeta?.nameCn,
+      playerHeadshot: actorMeta?.headshot,
+      assistNameCn,
+      textCn,
+      awayScore: prevAway,
+      homeScore: prevHome,
+      scoringPlay: made && scoreValue > 0,
+      scoreValue: made ? scoreValue : 0,
+      coord: shotCoord,
     });
+  }
+
+  // Second pass: detect highlight buckets (Clutch / And-One / Dunk / Deep 3 / 3PT / Scoring Run)
+  let prevMargin = 0;
+  let runSide: 'away' | 'home' | undefined;
+  let runPts = 0;
+
+  for (let i = 0; i < plays.length; i++) {
+    const item = plays[i];
+    if (!item.scoringPlay || item.scoreValue <= 0) continue;
+
+    const marginBefore = prevMargin;
+    const marginAfter = item.homeScore - item.awayScore;
+    prevMargin = marginAfter;
+
+    const prevRunPts = item.side === runSide ? runPts : 0;
+    if (item.side && item.side === runSide) {
+      runPts += item.scoreValue;
+    } else {
+      runSide = item.side;
+      runPts = item.scoreValue;
+    }
+
+    const remSec = clockToRemSec(item.clock, item.period);
+
+    // Check And-One (made FG followed at exact same clock by shooting foul or 1-of-1 FT)
+    let isAndOne = false;
+    if (item.scoreValue >= 2) {
+      for (let k = i + 1; k <= Math.min(plays.length - 1, i + 4); k++) {
+        const nxt = plays[k];
+        if (nxt.period !== item.period || nxt.clock !== item.clock) break;
+        if (/投篮犯规|\(1\/1\)/.test(nxt.textCn)) {
+          isAndOne = true;
+          break;
+        }
+      }
+    }
+
+    // 1. Clutch / Buzzer Beater (highest visual priority)
+    const tookLead =
+      (item.side === 'home' && marginBefore <= 0 && marginAfter > 0) ||
+      (item.side === 'away' && marginBefore >= 0 && marginAfter < 0);
+    const tiedGame = marginAfter === 0 && marginBefore !== 0;
+
+    if (remSec <= 2 && item.scoreValue >= 2) {
+      item.highlight = 'clutch';
+      item.highlightLabel =
+        item.period >= 4 && (tookLead || tiedGame) ? '压哨绝命进球' : '读秒压哨命中';
+      continue;
+    }
+
+    if (
+      item.period >= 4 &&
+      remSec <= 180 &&
+      item.scoreValue >= 2 &&
+      (Math.abs(marginBefore) <= 6 || Math.abs(marginAfter) <= 5)
+    ) {
+      item.highlight = 'clutch';
+      if (tookLead) {
+        item.highlightLabel = remSec <= 45 ? '读秒关键反超' : '末节关键反超';
+      } else if (tiedGame) {
+        item.highlightLabel = '末节关键追平';
+      } else if (item.scoreValue === 3 && remSec <= 75) {
+        item.highlightLabel = '致命关键三分';
+      } else {
+        item.highlightLabel = '关键时刻得分';
+      }
+      continue;
+    }
+
+    // 2. And-One
+    if (isAndOne) {
+      item.highlight = 'and_one';
+      item.highlightLabel = item.scoreValue === 3 ? '逆天 3+1 打四分' : '强硬 2+1 打三分';
+      continue;
+    }
+
+    // 3. Monster Dunk / Alley-Oop
+    if (item.scoreValue === 2 && /暴扣|补扣/.test(item.textCn)) {
+      item.highlight = 'dunk';
+      item.highlightLabel = /空接/.test(item.textCn)
+        ? '空接炸筐暴扣'
+        : /补扣/.test(item.textCn)
+        ? '惊天单臂补扣'
+        : '雷霆炸筐暴扣';
+      continue;
+    }
+
+    // 4. Deep Three / Splash Three
+    if (item.scoreValue === 3) {
+      const distMatch = item.textCn.match(/(\d+)尺/);
+      const d = distMatch
+        ? Number(distMatch[1])
+        : item.coord
+        ? Math.round(Math.hypot(item.coord.x - 25, Math.max(0, item.coord.y)))
+        : 24;
+      if (d >= 27 || /撤步三分|急停三分|追身三分|超远三分/.test(item.textCn)) {
+        item.highlight = 'deep_three';
+        item.highlightLabel = d >= 28 ? `${d}尺超远穿云箭` : '高难穿云三分';
+      } else {
+        item.highlight = 'three';
+        item.highlightLabel = '三分空心入网';
+      }
+      continue;
+    }
+
+    // 5. Unanswered Scoring Wave (crossing 8-0+)
+    if (prevRunPts < 8 && runPts >= 8 && item.scoreValue >= 2) {
+      item.highlight = 'run';
+      item.highlightLabel = `连得${runPts}分攻击波`;
+    }
   }
 
   // Fallback leadFlow from quarter linescores if play-by-play scoring timeline was empty
@@ -948,6 +1601,450 @@ function parsePlaysForVisuals(
       ties,
       bestRun,
     },
+    plays,
+  };
+}
+
+const PREGAME_STAT_DEFS: {
+  name: string;
+  labelCn: string;
+  isPct?: boolean;
+  lowerBetter?: boolean;
+}[] = [
+  { name: 'avgPoints', labelCn: '场均得分' },
+  { name: 'avgPointsAgainst', labelCn: '场均失分', lowerBetter: true },
+  { name: 'fieldGoalPct', labelCn: '投篮命中率', isPct: true },
+  { name: 'threePointFieldGoalPct', labelCn: '三分命中率', isPct: true },
+  { name: 'avgRebounds', labelCn: '场均篮板' },
+  { name: 'avgAssists', labelCn: '场均助攻' },
+  { name: 'avgSteals', labelCn: '场均抢断' },
+  { name: 'avgBlocks', labelCn: '场均盖帽' },
+  { name: 'avgTotalTurnovers', labelCn: '场均失误', lowerBetter: true },
+];
+
+const SEVERITY_ORDER: Record<InjurySeverity, number> = {
+  out: 0,
+  doubtful: 1,
+  questionable: 2,
+  probable: 3,
+};
+
+function formatStreakTextCn(rawStreak: string): { streakCn?: string; isWinStreak?: boolean } {
+  const clean = (rawStreak || '').trim().toUpperCase();
+  if (!clean || clean === '-') return {};
+  if (clean.startsWith('W')) {
+    const n = Number(clean.slice(1)) || 1;
+    return { streakCn: `${n}连胜`, isWinStreak: true };
+  }
+  if (clean.startsWith('L')) {
+    const n = Number(clean.slice(1)) || 1;
+    return { streakCn: `${n}连败`, isWinStreak: false };
+  }
+  return {};
+}
+
+function formatMonthDayShort(isoOrYmd: string): string {
+  if (!isoOrYmd) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoOrYmd)) {
+    const [, m, d] = isoOrYmd.split('-');
+    return `${Number(m)}/${d}`;
+  }
+  const ts = Date.parse(isoOrYmd);
+  if (!Number.isFinite(ts)) return '';
+  const bjYmd = SHANGHAI_DATE_FMT.format(new Date(ts));
+  const [, m, d] = bjYmd.split('-');
+  return `${Number(m)}/${d}`;
+}
+
+function normalizeRecentScoreText(rawScore: string, result: 'W' | 'L'): string {
+  const clean = String(rawScore || '').trim();
+  const m = clean.match(/^(\d+)\s*-\s*(\d+)/);
+  if (!m) return clean;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return clean;
+  const hi = Math.max(a, b);
+  const lo = Math.min(a, b);
+  return result === 'W' ? `${hi}-${lo}` : `${lo}-${hi}`;
+}
+
+function parseGamePreview(
+  raw: any,
+  game: NormalizedGame,
+  awayStatMap: Map<string, string>,
+  homeStatMap: Map<string, string>
+): GamePreviewData {
+  // 1. Matchup Win Predictor
+  let predictor: GamePreviewData['predictor'];
+  const rawHomeProj = Number(raw?.predictor?.homeTeam?.gameProjection);
+  const rawAwayProj = Number(raw?.predictor?.awayTeam?.gameProjection);
+  if (Number.isFinite(rawHomeProj) && rawHomeProj > 0) {
+    const homeWinPct = Math.round(rawHomeProj * 10) / 10;
+    const awayWinPct =
+      Number.isFinite(rawAwayProj) && rawAwayProj > 0
+        ? Math.round(rawAwayProj * 10) / 10
+        : Math.round((100 - homeWinPct) * 10) / 10;
+    predictor = { awayWinPct, homeWinPct };
+  }
+
+  const headerCompetitors: any[] = Array.isArray(raw?.header?.competitions?.[0]?.competitors)
+    ? raw.header.competitions[0].competitors
+    : [];
+  const rawInjuries: any[] = Array.isArray(raw?.injuries) ? raw.injuries : [];
+  const rawLeaders: any[] = Array.isArray(raw?.leaders) ? raw.leaders : [];
+  const rawLastFive: any[] = Array.isArray(raw?.lastFiveGames) ? raw.lastFiveGames : [];
+
+  const matchTeamEntry = (arr: any[], sideTeam: TeamSide) =>
+    arr.find((item) => {
+      const t = item?.team || item;
+      if (t?.id && String(t.id) === sideTeam.id) return true;
+      if (t?.abbreviation) {
+        return resolveTeamMeta(t.abbreviation).abbr === sideTeam.abbr;
+      }
+      return false;
+    });
+
+  const buildTeamProfile = (
+    side: 'away' | 'home',
+    sideTeam: TeamSide,
+    statMap: Map<string, string>
+  ): NbaTeamPreviewProfile => {
+    const comp =
+      headerCompetitors.find(
+        (c) => String(c?.id || c?.team?.id || '') === sideTeam.id || c?.homeAway === side
+      ) || null;
+    const records: any[] = Array.isArray(comp?.record)
+      ? comp.record
+      : Array.isArray(comp?.records)
+      ? comp.records
+      : [];
+
+    const findRec = (...types: string[]) => {
+      for (const tp of types) {
+        const hit = records.find(
+          (r) =>
+            String(r?.type || '').toLowerCase() === tp.toLowerCase() ||
+            String(r?.name || '').toLowerCase() === tp.toLowerCase()
+        );
+        if (hit?.summary || hit?.displayValue) {
+          return String(hit.summary || hit.displayValue);
+        }
+      }
+      return '';
+    };
+
+    const splitRec = side === 'away' ? findRec('road', 'away') : findRec('home');
+    const splitLabelCn = splitRec
+      ? `${side === 'away' ? '客场' : '主场'} ${splitRec}`
+      : side === 'away'
+      ? '客场作战'
+      : '主场作战';
+    const vsConf = findRec('vsconf');
+    const confRecord = vsConf ? `分区 ${vsConf}` : undefined;
+
+    const last10 = statMap.get('Last Ten Games') || undefined;
+    const streakFromStats = formatStreakTextCn(statMap.get('streak') || '');
+
+    // Parse injuries
+    const injBlock = matchTeamEntry(rawInjuries, sideTeam);
+    const rawTeamInjuries: any[] = Array.isArray(injBlock?.injuries) ? injBlock.injuries : [];
+    const injuries: NbaInjuryItem[] = [];
+    const injuryByPlayerId = new Map<string, NbaInjuryItem>();
+
+    for (const inj of rawTeamInjuries) {
+      const ath = inj?.athlete || {};
+      const id = String(ath.id || '');
+      const name = String(ath.displayName || ath.fullName || '');
+      if (!name) continue;
+      const nameCn = resolvePlayerCn(name, ath.shortName || '');
+      const headshot =
+        typeof ath.headshot === 'string'
+          ? ath.headshot
+          : ath.headshot?.href ||
+            (id ? `https://a.espncdn.com/i/headshots/nba/players/full/${id}.png` : undefined);
+      const { severity, statusCn } = translateInjuryStatusCn(
+        inj?.status,
+        inj?.type?.abbreviation
+      );
+      const reasonCn = translateInjuryReasonCn(inj?.details);
+      const returnDate = inj?.details?.returnDate
+        ? formatMonthDayShort(String(inj.details.returnDate))
+        : undefined;
+
+      const item: NbaInjuryItem = {
+        id: id || `${sideTeam.abbr}-${name}`,
+        name,
+        nameCn,
+        headshot,
+        jersey: ath.jersey ? String(ath.jersey) : undefined,
+        position: ath.position?.abbreviation ? String(ath.position.abbreviation) : '',
+        severity,
+        statusCn,
+        reasonCn,
+        returnDate,
+      };
+      injuries.push(item);
+      if (id) injuryByPlayerId.set(id, item);
+    }
+
+    injuries.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+
+    // Parse season/game leaders
+    const leaderBlock = matchTeamEntry(rawLeaders, sideTeam);
+    const rawLeaderCats: any[] = Array.isArray(leaderBlock?.leaders) ? leaderBlock.leaders : [];
+    const leaders: NbaSeasonLeaderItem[] = [];
+
+    const subStatLabelMap: Record<string, { label: string; suffix?: string }> = {
+      fieldGoalPct: { label: '投篮', suffix: '%' },
+      threePointFieldGoalPct: { label: '三分', suffix: '%' },
+      freeThrowPct: { label: '罚球', suffix: '%' },
+      avgMinutes: { label: '时间', suffix: "'" },
+      avgTurnovers: { label: '失误' },
+      avgDefensiveRebounds: { label: '后板' },
+      avgOffensiveRebounds: { label: '前板' },
+    };
+
+    const wantedCats: {
+      matchNames: string[];
+      category: NbaSeasonLeaderItem['category'];
+      seasonLabel: string;
+      liveLabel: string;
+      unitCn: string;
+    }[] = [
+      {
+        matchNames: ['pointsPerGame', 'points'],
+        category: 'points',
+        seasonLabel: '场均得分',
+        liveLabel: '本场得分',
+        unitCn: '分',
+      },
+      {
+        matchNames: ['assistsPerGame', 'assists'],
+        category: 'assists',
+        seasonLabel: '场均助攻',
+        liveLabel: '本场助攻',
+        unitCn: '助',
+      },
+      {
+        matchNames: ['reboundsPerGame', 'rebounds'],
+        category: 'rebounds',
+        seasonLabel: '场均篮板',
+        liveLabel: '本场篮板',
+        unitCn: '板',
+      },
+    ];
+
+    for (const wc of wantedCats) {
+      const catEntry = rawLeaderCats.find((c) => wc.matchNames.includes(String(c?.name || '')));
+      const top = catEntry?.leaders?.[0];
+      const ath = top?.athlete;
+      if (!top || !ath) continue;
+
+      const isPerGame =
+        /pergame/i.test(String(catEntry?.name || '')) ||
+        /ppg|apg|rpg/i.test(String(top?.mainStat?.label || ''));
+      const pid = String(ath.id || '');
+      const pName = String(ath.displayName || ath.fullName || '');
+      const pNameCn = resolvePlayerCn(pName, ath.shortName || '');
+      const pHeadshot =
+        typeof ath.headshot === 'string'
+          ? ath.headshot
+          : ath.headshot?.href ||
+            (pid ? `https://a.espncdn.com/i/headshots/nba/players/full/${pid}.png` : undefined);
+
+      const dispVal = String(top?.mainStat?.value ?? top?.displayValue ?? '0');
+      const numVal = parseFloat(dispVal) || 0;
+
+      const subStats: { label: string; value: string }[] = [];
+      if (Array.isArray(top.statistics)) {
+        for (const st of top.statistics) {
+          const meta = subStatLabelMap[String(st?.name || '')];
+          if (!meta || st?.displayValue === undefined) continue;
+          subStats.push({
+            label: meta.label,
+            value: `${st.displayValue}${meta.suffix || ''}`,
+          });
+          if (subStats.length >= 2) break;
+        }
+      }
+
+      const injHit = pid ? injuryByPlayerId.get(pid) : undefined;
+      leaders.push({
+        category: wc.category,
+        labelCn: isPerGame ? wc.seasonLabel : wc.liveLabel,
+        unitCn: wc.unitCn,
+        value: numVal,
+        displayValue: dispVal,
+        subStats,
+        player: {
+          id: pid,
+          name: pName,
+          nameCn: pNameCn,
+          headshot: pHeadshot,
+          jersey: ath.jersey ? String(ath.jersey) : undefined,
+          position: ath.position?.abbreviation ? String(ath.position.abbreviation) : '',
+        },
+        injuryStatusCn: injHit?.statusCn,
+        injurySeverity: injHit?.severity,
+      });
+    }
+
+    // Parse recent 5 games (sorted oldest -> newest)
+    const lfBlock = matchTeamEntry(rawLastFive, sideTeam);
+    const rawEvents: any[] = Array.isArray(lfBlock?.events) ? lfBlock.events : [];
+    const sortedRecent = [...rawEvents]
+      .filter((e) => e?.gameResult === 'W' || e?.gameResult === 'L')
+      .sort((a, b) => (Date.parse(a?.gameDate || '') || 0) - (Date.parse(b?.gameDate || '') || 0))
+      .slice(-5);
+
+    const recentGames: NbaRecentGameItem[] = sortedRecent.map((ev) => {
+      const opp = ev?.opponent || {};
+      const oppMeta = resolveTeamMeta(opp.abbreviation || '', opp.displayName || '');
+      const atVs = String(ev?.atVs || '').trim().toLowerCase();
+      const isHome = atVs !== '@' && atVs !== 'at';
+      const result: 'W' | 'L' = String(ev?.gameResult || '').toUpperCase() === 'W' ? 'W' : 'L';
+      return {
+        eventId: String(ev?.id || ''),
+        date: formatMonthDayShort(String(ev?.gameDate || '')),
+        isHome,
+        opponentAbbr: oppMeta.abbr,
+        opponentNameCn: oppMeta.nameCn,
+        result,
+        scoreText: normalizeRecentScoreText(String(ev?.score || ''), result),
+      };
+    });
+
+    // Derive streak fallback from recentGames if boxscore didn't carry streak
+    let streakCn = streakFromStats.streakCn;
+    let isWinStreak = streakFromStats.isWinStreak;
+    if (!streakCn && recentGames.length > 0) {
+      const lastRes = recentGames[recentGames.length - 1].result;
+      let count = 0;
+      for (let i = recentGames.length - 1; i >= 0; i--) {
+        if (recentGames[i].result === lastRes) count += 1;
+        else break;
+      }
+      if (count > 0) {
+        streakCn = lastRes === 'W' ? `${count}连胜` : `${count}连败`;
+        isWinStreak = lastRes === 'W';
+      }
+    }
+
+    return {
+      splitLabelCn,
+      confRecord,
+      last10,
+      streakCn,
+      isWinStreak,
+      injuries,
+      leaders,
+      recentGames,
+    };
+  };
+
+  // 2. Pre-game Season Averages Comparison Bars
+  const seasonStats: TeamComparisonStat[] = [];
+  for (const def of PREGAME_STAT_DEFS) {
+    const aRaw = awayStatMap.get(def.name);
+    const hRaw = homeStatMap.get(def.name);
+    if (aRaw === undefined && hRaw === undefined) continue;
+    const aVal = parseFloat(aRaw ?? '0') || 0;
+    const hVal = parseFloat(hRaw ?? '0') || 0;
+    if (aVal === 0 && hVal === 0) continue;
+    seasonStats.push({
+      key: def.name,
+      labelCn: def.labelCn,
+      awayDisplay: def.isPct ? `${aRaw}%` : String(aRaw ?? '0'),
+      homeDisplay: def.isPct ? `${hRaw}%` : String(hRaw ?? '0'),
+      awayValue: aVal,
+      homeValue: hVal,
+      lowerBetter: def.lowerBetter,
+    });
+  }
+
+  // 3. Season Head-to-Head Series
+  let seasonSeries: NbaSeasonSeriesSummary | null = null;
+  const rawSs = Array.isArray(raw?.seasonseries) ? raw.seasonseries[0] : null;
+  if (rawSs && Array.isArray(rawSs.events) && rawSs.events.length > 0) {
+    const sortedSsEvents = [...rawSs.events].sort(
+      (a, b) => (Date.parse(a?.date || '') || 0) - (Date.parse(b?.date || '') || 0)
+    );
+    let awayWins = 0;
+    let homeWins = 0;
+    let completedCount = 0;
+
+    const seriesGames: NbaSeasonSeriesGame[] = sortedSsEvents.map((ev) => {
+      const evId = String(ev?.id || '');
+      const rawState = String(ev?.statusType?.state || ev?.status || 'pre');
+      const st: GameState = rawState === 'in' ? 'in' : rawState === 'post' ? 'post' : 'pre';
+
+      const comps: any[] = Array.isArray(ev?.competitors) ? ev.competitors : [];
+      const aComp = comps.find((c) => c?.homeAway === 'away') || comps[1] || comps[0];
+      const hComp = comps.find((c) => c?.homeAway === 'home') || comps[0];
+      const aMeta = resolveTeamMeta(aComp?.team?.abbreviation || '', aComp?.team?.displayName || '');
+      const hMeta = resolveTeamMeta(hComp?.team?.abbreviation || '', hComp?.team?.displayName || '');
+
+      const aScore = st !== 'pre' && aComp?.score !== undefined ? Number(aComp.score) : null;
+      const hScore = st !== 'pre' && hComp?.score !== undefined ? Number(hComp.score) : null;
+
+      let winnerAbbr: string | undefined;
+      if (st === 'post') {
+        completedCount += 1;
+        if (aComp?.winner) winnerAbbr = aMeta.abbr;
+        else if (hComp?.winner) winnerAbbr = hMeta.abbr;
+        else if (aScore !== null && hScore !== null && aScore !== hScore) {
+          winnerAbbr = aScore > hScore ? aMeta.abbr : hMeta.abbr;
+        }
+        if (winnerAbbr === game.away.abbr) awayWins += 1;
+        else if (winnerAbbr === game.home.abbr) homeWins += 1;
+      }
+
+      const ts = Date.parse(ev?.date || '');
+      const bjDate = Number.isFinite(ts) ? SHANGHAI_DATE_FMT.format(new Date(ts)) : '';
+
+      return {
+        id: evId,
+        beijingDate: bjDate,
+        dateShort: formatMonthDayShort(bjDate || String(ev?.date || '')),
+        state: st,
+        awayAbbr: aMeta.abbr,
+        awayNameCn: aMeta.nameCn,
+        homeAbbr: hMeta.abbr,
+        homeNameCn: hMeta.nameCn,
+        awayScore: Number.isFinite(aScore) ? aScore : null,
+        homeScore: Number.isFinite(hScore) ? hScore : null,
+        winnerAbbr,
+        isCurrentGame: evId === game.id,
+      };
+    });
+
+    let summaryCn = `本季首次交锋 · 系列赛共 ${seriesGames.length} 场`;
+    if (completedCount > 0) {
+      if (awayWins > homeWins) {
+        summaryCn = `${game.away.nameCn} 本季交手 ${awayWins} - ${homeWins} 领先`;
+      } else if (homeWins > awayWins) {
+        summaryCn = `${game.home.nameCn} 本季交手 ${homeWins} - ${awayWins} 领先`;
+      } else {
+        summaryCn = `本季交手战成 ${awayWins} - ${homeWins} 平`;
+      }
+    }
+
+    seasonSeries = {
+      awayWins,
+      homeWins,
+      totalPlanned: seriesGames.length,
+      completedCount,
+      summaryCn,
+      games: seriesGames,
+    };
+  }
+
+  return {
+    predictor,
+    away: buildTeamProfile('away', game.away, awayStatMap),
+    home: buildTeamProfile('home', game.home, homeStatMap),
+    seasonStats,
+    seasonSeries,
   };
 }
 
@@ -956,7 +2053,7 @@ export async function getGameDetail(
   simulate = false
 ): Promise<GameDetailResponse> {
   const { data: baseDetail } = await apiCache.getOrFetch(
-    `nba:detail:v3:${eventId}`,
+    `nba:detail:v5:${eventId}`,
     12_000,
     async () => {
       const raw = await fetchJson(`${ESPN_SUMMARY_URL}?event=${encodeURIComponent(eventId)}`);
@@ -1055,12 +2152,14 @@ export async function getGameDetail(
       }
 
       const rawPlays: any[] = Array.isArray(raw?.plays) ? raw.plays : [];
-      const { shots, leadFlow, flowSummary } = parsePlaysForVisuals(
+      const { shots, leadFlow, flowSummary, plays } = parsePlaysForVisuals(
         rawPlays,
         game,
         awayBox.players,
         homeBox.players
       );
+
+      const preview = parseGamePreview(raw, game, awayMap, homeMap);
 
       return {
         game,
@@ -1073,6 +2172,8 @@ export async function getGameDetail(
         shots,
         leadFlow,
         flowSummary,
+        plays,
+        preview,
         fetchedAt: new Date().toISOString(),
       } satisfies GameDetailResponse;
     },
@@ -1149,27 +2250,67 @@ export async function getGameDetail(
     });
 
     const simShots = baseDetail.shots.slice(0, Math.max(24, Math.floor(baseDetail.shots.length * 0.88)));
+    const simPlays = baseDetail.plays.filter((pl) => pl.sec < simSec);
     if (simGame.lastAction && simGame.scoringSide) {
       const is3 = simGame.lastAction.includes('+3');
+      const is1 = simGame.lastAction.includes('+1');
+      const pts = is3 ? 3 : is1 ? 1 : 2;
       const angle = ((st.clockSec * 17) % 140) - 70;
       const rad = (angle * Math.PI) / 180;
-      const dist = is3 ? 25.2 : 5.5 + (st.clockSec % 9);
+      const dist = is3 ? 26.5 : 5.5 + (st.clockSec % 9);
       const sx = Math.round(Math.max(2, Math.min(48, 25 + Math.sin(rad) * dist)) * 10) / 10;
       const sy = Math.round(Math.max(0.5, Math.min(32, Math.cos(rad) * dist)) * 10) / 10;
-      simShots.push({
-        id: `sim-${st.clockSec}`,
+      if (!is1) {
+        simShots.push({
+          id: `sim-${st.clockSec}`,
+          period: simGame.period,
+          clock: simGame.displayClock,
+          side: simGame.scoringSide,
+          playerId: '',
+          playerNameCn: '',
+          x: sx,
+          y: sy,
+          made: true,
+          pts: is3 ? 3 : 2,
+          zone: is3 ? 'three' : sy <= 13 ? 'paint' : 'midrange',
+          text: simGame.lastAction,
+          isClutch: st.clockSec <= 300,
+        });
+      }
+      const simHl: NbaHighlightKind | undefined =
+        st.clockSec <= 180 && Math.abs(simHome - simAway) <= 6 && pts >= 2
+          ? 'clutch'
+          : /暴扣/.test(simGame.lastAction)
+          ? 'dunk'
+          : is3 && /超远|撤步/.test(simGame.lastAction)
+          ? 'deep_three'
+          : is3
+          ? 'three'
+          : undefined;
+      simPlays.push({
+        id: `sim-play-${st.clockSec}`,
+        seq: simPlays.length,
         period: simGame.period,
         clock: simGame.displayClock,
+        sec: simSec,
         side: simGame.scoringSide,
-        playerId: '',
-        playerNameCn: '',
-        x: sx,
-        y: sy,
-        made: true,
-        pts: is3 ? 3 : 2,
-        zone: is3 ? 'three' : sy <= 13 ? 'paint' : 'midrange',
-        text: simGame.lastAction,
-        isClutch: st.clockSec <= 300,
+        textCn: simGame.lastAction.replace(/\s*\+\d$/, ''),
+        awayScore: simAway,
+        homeScore: simHome,
+        scoringPlay: true,
+        scoreValue: pts,
+        coord: is1 ? undefined : { x: sx, y: sy },
+        highlight: simHl,
+        highlightLabel:
+          simHl === 'clutch'
+            ? '末节关键进球'
+            : simHl === 'dunk'
+            ? '雷霆炸筐暴扣'
+            : simHl === 'deep_three'
+            ? '超远穿云三分'
+            : simHl === 'three'
+            ? '三分空心入网'
+            : undefined,
       });
     }
 
@@ -1194,6 +2335,8 @@ export async function getGameDetail(
         maxAwayLead: Math.max(baseDetail.flowSummary.maxAwayLead, simAway - simHome),
         maxHomeLead: Math.max(baseDetail.flowSummary.maxHomeLead, simHome - simAway),
       },
+      plays: simPlays,
+      preview: baseDetail.preview,
       fetchedAt: new Date().toISOString(),
     };
   }
