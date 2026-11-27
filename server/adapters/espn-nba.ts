@@ -617,6 +617,7 @@ interface SimGameState {
   clockSec: number;
   lastAction: string;
   scoringSide?: 'away' | 'home';
+  lastHighlight?: NbaHighlightKind;
   winProbHome: number;
   playerBoosts: Record<string, { pts: number; reb: number; ast: number; fgMade: number; fgAtt: number; fg3Made: number; fg3Att: number }>;
   lastTickAt: number;
@@ -669,13 +670,13 @@ function stepSimForGame(base: NormalizedGame): NormalizedGame {
       st.playerBoosts = {};
     }
 
-    // ~72% chance of a scoring or stat play on each 2.2s pulse
-    if (Math.random() < 0.75) {
+    // ~78% chance of a scoring play (with realistic NBA 3PT/2PT/FT mix) on each 2.2s pulse
+    if (Math.random() < 0.78) {
       const isHome = Math.random() < 0.51;
       const side: 'away' | 'home' = isHome ? 'home' : 'away';
       const teamSide = isHome ? base.home : base.away;
       const roll = Math.random();
-      const pts = roll < 0.16 ? 1 : roll < 0.72 ? 2 : 3;
+      const pts = roll < 0.18 ? 1 : roll < 0.62 ? 2 : 3;
 
       if (isHome) st.addedHome += pts;
       else st.addedAway += pts;
@@ -693,6 +694,21 @@ function stepSimForGame(base: NormalizedGame): NormalizedGame {
 
       st.lastAction = `${teamSide.nameCn} · ${star}${phrase} +${pts}`;
       st.scoringSide = side;
+
+      const nextDiff = Math.abs(
+        st.baseHomeScore + st.addedHome - (st.baseAwayScore + st.addedAway)
+      );
+      if (st.period >= 4 && st.clockSec <= 180 && nextDiff <= 6 && pts >= 2) {
+        st.lastHighlight = 'clutch';
+      } else if (pts === 3 && /超远/.test(phrase)) {
+        st.lastHighlight = 'deep_three';
+      } else if (pts === 3) {
+        st.lastHighlight = 'three';
+      } else if (pts === 2 && /暴扣/.test(phrase)) {
+        st.lastHighlight = 'dunk';
+      } else {
+        st.lastHighlight = undefined;
+      }
 
       const boostKey = `${side}:${star}`;
       const prev = st.playerBoosts[boostKey] || {
@@ -718,6 +734,7 @@ function stepSimForGame(base: NormalizedGame): NormalizedGame {
       st.playerBoosts[boostKey] = prev;
     } else {
       st.scoringSide = undefined;
+      st.lastHighlight = undefined;
     }
 
     const currAway = st.baseAwayScore + st.addedAway;
@@ -755,6 +772,7 @@ function stepSimForGame(base: NormalizedGame): NormalizedGame {
     isSimulated: true,
     lastAction: st.lastAction,
     scoringSide: st.scoringSide,
+    lastHighlight: st.lastHighlight,
     winProbHome: st.winProbHome,
     away: {
       ...base.away,

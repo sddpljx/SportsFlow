@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronRight,
@@ -15,13 +15,14 @@ import {
 } from 'lucide-react';
 import type {
   GameExcitement,
+  NbaHighlightKind,
   NormalizedGame,
   PlayerCardSeed,
   TeamSide,
   TopPerformer,
 } from '../types/nba';
 import type { FavoriteTeam } from '../types/user';
-import { RollingNumber } from './RollingNumber';
+import { RollingNumber, type ScoreFlashVariant } from './RollingNumber';
 import { PlayerHeadshot } from './PositionBadge';
 
 interface GameCardProps {
@@ -96,12 +97,69 @@ function getTipoffCountdownLabel(startTimeIso: string): string | null {
   return null;
 }
 
+type LiveActionKind = 'ft' | 'two' | 'dunk' | 'three' | 'deep_three' | 'neutral';
+
+interface LiveActionMeta {
+  pts: 0 | 1 | 2 | 3;
+  kind: LiveActionKind;
+  badgeLabel?: string;
+  cleanText: string;
+}
+
+function resolveLiveActionMeta(
+  lastAction?: string,
+  lastHighlight?: NbaHighlightKind
+): LiveActionMeta {
+  if (!lastAction) {
+    return { pts: 0, kind: 'neutral', cleanText: '' };
+  }
+  const m = lastAction.match(/\s*\+([123])\s*$/);
+  const pts = (m ? Number(m[1]) : 0) as 0 | 1 | 2 | 3;
+  const cleanText = m ? lastAction.slice(0, m.index).trim() : lastAction;
+
+  if (pts === 3 || lastHighlight === 'three' || lastHighlight === 'deep_three') {
+    const isDeep = lastHighlight === 'deep_three' || /超远/.test(lastAction);
+    const isClutch = lastHighlight === 'clutch';
+    return {
+      pts: 3,
+      kind: isDeep ? 'deep_three' : 'three',
+      badgeLabel: isDeep ? '超远三分 +3' : isClutch ? '关键三分 +3' : '三分 +3',
+      cleanText,
+    };
+  }
+
+  if (pts === 2) {
+    const isDunk =
+      lastHighlight === 'dunk' || /暴扣|扣篮|劈扣|空接/.test(lastAction);
+    const isClutch = lastHighlight === 'clutch';
+    return {
+      pts: 2,
+      kind: isDunk ? 'dunk' : 'two',
+      badgeLabel: isDunk ? '暴扣 +2' : isClutch ? '关键 +2' : '两分 +2',
+      cleanText,
+    };
+  }
+
+  if (pts === 1) {
+    return {
+      pts: 1,
+      kind: 'ft',
+      badgeLabel: '罚球 +1',
+      cleanText,
+    };
+  }
+
+  return { pts: 0, kind: 'neutral', cleanText: lastAction };
+}
+
 function TeamRow({
   side,
   isLive,
   isPost,
   spoilerMasked,
   isScoringSide,
+  scoringKind = 'two',
+  scoreVariant = 'auto',
   isFavorite,
   onToggleFavorite,
 }: {
@@ -110,17 +168,54 @@ function TeamRow({
   isPost: boolean;
   spoilerMasked: boolean;
   isScoringSide: boolean;
+  scoringKind?: LiveActionKind;
+  scoreVariant?: ScoreFlashVariant;
   isFavorite: boolean;
   onToggleFavorite?: () => void;
 }) {
   const dimmed = !spoilerMasked && isPost && !side.winner;
+
+  const activeLiveScore = isLive && !spoilerMasked && isScoringSide;
+  const isThreeSide =
+    activeLiveScore && (scoringKind === 'three' || scoringKind === 'deep_three');
+  const isDeepThreeSide = activeLiveScore && scoringKind === 'deep_three';
+  const isDunkSide = activeLiveScore && scoringKind === 'dunk';
+  const isFtSide = activeLiveScore && scoringKind === 'ft';
+
+  const logoRingCls = isDeepThreeSide
+    ? 'border-fuchsia-400/75 ring-2 ring-fuchsia-400/35 dark:border-fuchsia-400/70'
+    : isThreeSide
+    ? 'border-amber-400/80 ring-2 ring-amber-400/35 dark:border-amber-400/70'
+    : isDunkSide
+    ? 'border-orange-400/75 ring-2 ring-orange-400/30 dark:border-orange-400/65'
+    : 'border-zinc-200/60 dark:border-zinc-700/60';
+
+  const dotPingCls = isDeepThreeSide
+    ? 'bg-fuchsia-400'
+    : isThreeSide
+    ? 'bg-amber-400'
+    : isDunkSide
+    ? 'bg-orange-400'
+    : isFtSide
+    ? 'bg-sky-400'
+    : 'bg-emerald-400';
+
+  const dotCoreCls = isDeepThreeSide
+    ? 'bg-fuchsia-500'
+    : isThreeSide
+    ? 'bg-amber-500'
+    : isDunkSide
+    ? 'bg-orange-500'
+    : isFtSide
+    ? 'bg-sky-500'
+    : 'bg-emerald-500';
 
   return (
     <div className="flex items-center justify-between gap-3 py-2">
       <div className="flex min-w-0 items-center gap-3.5">
         <div
           style={{ backgroundColor: `${side.color}12` }}
-          className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-zinc-200/60 p-2 dark:border-zinc-700/60 dark:bg-zinc-800/85"
+          className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border p-2 transition-all duration-300 dark:bg-zinc-800/85 ${logoRingCls}`}
         >
           <img
             src={side.logo}
@@ -128,10 +223,14 @@ function TeamRow({
             loading="lazy"
             className="h-full w-full object-contain"
           />
-          {isLive && !spoilerMasked && isScoringSide && (
+          {activeLiveScore && (
             <span className="absolute -right-0.5 -top-0.5 flex h-3 w-3">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-80" />
-              <span className="relative inline-flex h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-zinc-900" />
+              <span
+                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-85 ${dotPingCls}`}
+              />
+              <span
+                className={`relative inline-flex h-3 w-3 rounded-full ring-2 ring-white dark:ring-zinc-900 ${dotCoreCls}`}
+              />
             </span>
           )}
         </div>
@@ -191,6 +290,7 @@ function TeamRow({
           <>
             <RollingNumber
               value={side.score}
+              variant={scoreVariant}
               className={`text-[28px] font-black leading-none sm:text-[32px] ${
                 dimmed
                   ? 'text-zinc-400 dark:text-zinc-500'
@@ -296,6 +396,107 @@ export function GameCard({
   const awayStar = game.away.topPerformers.find((p) => p.category === 'points');
   const homeStar = game.home.topPerformers.find((p) => p.category === 'points');
 
+  const actionMeta = useMemo(
+    () => resolveLiveActionMeta(game.lastAction, game.lastHighlight),
+    [game.lastAction, game.lastHighlight]
+  );
+
+  // Transient card-wide celebration burst when a live score actually increments
+  const prevScoreSnapRef = useRef<{
+    id: string;
+    away: number | null;
+    home: number | null;
+  }>({
+    id: game.id,
+    away: game.away.score,
+    home: game.home.score,
+  });
+  const [cardBurst, setCardBurst] = useState<{
+    kind: Exclude<LiveActionKind, 'neutral'>;
+    side: 'away' | 'home';
+    nonce: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const prev = prevScoreSnapRef.current;
+    if (prev.id !== game.id) {
+      prevScoreSnapRef.current = {
+        id: game.id,
+        away: game.away.score,
+        home: game.home.score,
+      };
+      setCardBurst(null);
+      return;
+    }
+
+    const awayDiff =
+      game.away.score !== null && prev.away !== null
+        ? game.away.score - prev.away
+        : 0;
+    const homeDiff =
+      game.home.score !== null && prev.home !== null
+        ? game.home.score - prev.home
+        : 0;
+
+    prevScoreSnapRef.current = {
+      id: game.id,
+      away: game.away.score,
+      home: game.home.score,
+    };
+
+    if (!isLive || spoilerMasked || (awayDiff <= 0 && homeDiff <= 0)) {
+      return;
+    }
+
+    const side: 'away' | 'home' = homeDiff >= awayDiff ? 'home' : 'away';
+    const pts = Math.max(awayDiff, homeDiff);
+    const kind: Exclude<LiveActionKind, 'neutral'> =
+      pts >= 3
+        ? actionMeta.kind === 'deep_three'
+          ? 'deep_three'
+          : 'three'
+        : pts === 2
+        ? actionMeta.kind === 'dunk'
+          ? 'dunk'
+          : 'two'
+        : 'ft';
+
+    const nextNonce = Date.now() + Math.random();
+    setCardBurst({ kind, side, nonce: nextNonce });
+    const holdMs = kind === 'three' || kind === 'deep_three' ? 1750 : kind === 'dunk' ? 1300 : 950;
+    const timer = window.setTimeout(() => {
+      setCardBurst((cur) => (cur?.nonce === nextNonce ? null : cur));
+    }, holdMs);
+    return () => window.clearTimeout(timer);
+  }, [game.id, game.away.score, game.home.score, isLive, spoilerMasked, actionMeta.kind]);
+
+  const burstThree =
+    cardBurst?.kind === 'three' || cardBurst?.kind === 'deep_three';
+  const burstDeepThree = cardBurst?.kind === 'deep_three';
+  const burstDunk = cardBurst?.kind === 'dunk';
+
+  const liveBorderCls = !isLive
+    ? hasFav
+      ? 'border-amber-400/60 shadow-xs dark:border-amber-500/40'
+      : 'border-zinc-200/85 shadow-2xs hover:border-zinc-300/90 dark:border-zinc-800/95 dark:hover:border-zinc-700/90'
+    : burstDeepThree
+    ? 'border-fuchsia-400/85 ring-2 ring-fuchsia-400/30 shadow-lg shadow-fuchsia-500/14 dark:border-fuchsia-400/75'
+    : burstThree
+    ? 'border-amber-400/90 ring-2 ring-amber-400/35 shadow-lg shadow-amber-500/16 dark:border-amber-400/75'
+    : burstDunk
+    ? 'border-orange-400/85 ring-1 ring-orange-400/30 shadow-md shadow-orange-500/12 dark:border-orange-400/70'
+    : cardBurst?.kind === 'two'
+    ? 'border-emerald-500/75 shadow-md shadow-emerald-500/12 dark:border-emerald-400/65'
+    : cardBurst?.kind === 'ft'
+    ? 'border-sky-400/70 shadow-sm shadow-sky-500/10 dark:border-sky-400/60'
+    : 'border-emerald-500/40 shadow-sm shadow-emerald-500/8 dark:border-emerald-500/35';
+
+  const scoreVariantForSide = (sideKey: 'away' | 'home'): ScoreFlashVariant => {
+    if (game.scoringSide !== sideKey) return 'auto';
+    if (actionMeta.kind === 'neutral') return 'auto';
+    return actionMeta.kind;
+  };
+
   return (
     <motion.article
       layout
@@ -314,13 +515,7 @@ export function GameCard({
           onSelect(game);
         }
       }}
-      className={`group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border bg-white p-4 transition-all select-none hover:shadow-lg sm:rounded-3xl sm:p-5 dark:bg-zinc-900/95 ${
-        isLive
-          ? 'border-emerald-500/40 shadow-sm shadow-emerald-500/8 dark:border-emerald-500/35'
-          : hasFav
-          ? 'border-amber-400/60 shadow-xs dark:border-amber-500/40'
-          : 'border-zinc-200/85 shadow-2xs hover:border-zinc-300/90 dark:border-zinc-800/95 dark:hover:border-zinc-700/90'
-      }`}
+      className={`group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border bg-white p-4 transition-all duration-300 select-none hover:shadow-lg sm:rounded-3xl sm:p-5 dark:bg-zinc-900/95 ${liveBorderCls}`}
     >
       {/* Subtle full-card ambient team-color wash */}
       <div
@@ -329,6 +524,41 @@ export function GameCard({
           background: `linear-gradient(90deg, ${game.away.color} 0%, transparent 50%, ${game.home.color} 100%)`,
         }}
       />
+
+      {/* 3-Pointer & Dunk Card-Wide Broadcast Shimmer Sweep */}
+      <AnimatePresence>
+        {(burstThree || burstDunk) && cardBurst && (
+          <motion.div
+            key={`card-fx-${cardBurst.nonce}`}
+            initial={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35 }}
+            className="pointer-events-none absolute inset-0 overflow-hidden"
+          >
+            {burstThree && (
+              <div
+                className={`absolute inset-0 ${
+                  burstDeepThree
+                    ? 'bg-gradient-to-br from-violet-500/8 via-fuchsia-500/6 to-amber-500/10 dark:from-violet-400/14 dark:via-fuchsia-400/10 dark:to-amber-400/14'
+                    : 'bg-gradient-to-br from-amber-500/10 via-orange-500/6 to-rose-500/10 dark:from-amber-400/14 dark:via-orange-400/10 dark:to-rose-400/12'
+                }`}
+              />
+            )}
+            <motion.div
+              initial={{ x: '-130%', opacity: 0.9 }}
+              animate={{ x: '230%', opacity: 0 }}
+              transition={{ duration: burstThree ? 0.92 : 0.65, ease: 'easeInOut' }}
+              className={`absolute inset-y-0 w-1/2 -skew-x-20 bg-gradient-to-r from-transparent to-transparent ${
+                burstDeepThree
+                  ? 'via-fuchsia-300/35 dark:via-fuchsia-300/25'
+                  : burstThree
+                  ? 'via-amber-300/40 dark:via-amber-300/28'
+                  : 'via-orange-300/30 dark:via-orange-300/22'
+              }`}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="relative">
         {/* Header row: Status badge + Excitement badge + Replay CTA */}
@@ -415,6 +645,8 @@ export function GameCard({
             isPost={isPost}
             spoilerMasked={spoilerMasked}
             isScoringSide={game.scoringSide === 'away'}
+            scoringKind={actionMeta.kind}
+            scoreVariant={scoreVariantForSide('away')}
             isFavorite={awayFav}
             onToggleFavorite={
               onToggleFavorite
@@ -434,6 +666,8 @@ export function GameCard({
             isPost={isPost}
             spoilerMasked={spoilerMasked}
             isScoringSide={game.scoringSide === 'home'}
+            scoringKind={actionMeta.kind}
+            scoreVariant={scoreVariantForSide('home')}
             isFavorite={homeFav}
             onToggleFavorite={
               onToggleFavorite
@@ -503,26 +737,55 @@ export function GameCard({
             </button>
           </div>
         ) : isLive && game.lastAction ? (
-          <div className="h-5 overflow-hidden">
+          <div className="h-7 overflow-hidden">
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.div
                 key={game.lastAction}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                className={`flex items-center gap-1.5 truncate text-[13px] ${
-                  game.lastHighlight
-                    ? 'font-bold text-amber-600 dark:text-amber-300'
-                    : 'font-medium text-zinc-600 dark:text-zinc-300'
+                initial={{ opacity: 0, y: 12, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -12, scale: 0.985 }}
+                transition={{ type: 'spring', stiffness: 440, damping: 32 }}
+                className={`flex h-7 items-center gap-1.5 rounded-xl px-2 text-xs transition-colors ${
+                  actionMeta.kind === 'deep_three'
+                    ? 'bg-gradient-to-r from-violet-500/15 via-fuchsia-500/11 to-amber-500/14 font-bold text-fuchsia-950 ring-1 ring-inset ring-fuchsia-400/40 dark:from-violet-400/20 dark:via-fuchsia-400/15 dark:to-amber-400/15 dark:text-fuchsia-100'
+                    : actionMeta.kind === 'three'
+                    ? 'bg-gradient-to-r from-amber-500/16 via-orange-500/12 to-rose-500/12 font-bold text-amber-950 ring-1 ring-inset ring-amber-400/45 dark:from-amber-400/20 dark:via-orange-400/15 dark:to-rose-400/15 dark:text-amber-100'
+                    : actionMeta.kind === 'dunk'
+                    ? 'bg-orange-500/12 font-bold text-orange-950 ring-1 ring-inset ring-orange-400/35 dark:bg-orange-400/16 dark:text-orange-100'
+                    : actionMeta.kind === 'two'
+                    ? 'bg-emerald-500/10 font-semibold text-zinc-800 ring-1 ring-inset ring-emerald-500/25 dark:bg-emerald-400/12 dark:text-zinc-100'
+                    : actionMeta.kind === 'ft'
+                    ? 'bg-sky-500/10 font-medium text-zinc-700 ring-1 ring-inset ring-sky-500/22 dark:bg-sky-400/12 dark:text-zinc-200'
+                    : 'bg-zinc-100/75 font-medium text-zinc-600 dark:bg-zinc-800/65 dark:text-zinc-300'
                 }`}
               >
-                {game.lastHighlight ? (
-                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                {actionMeta.badgeLabel ? (
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold whitespace-nowrap tabular-nums ${
+                      actionMeta.kind === 'deep_three'
+                        ? '-skew-x-6 bg-gradient-to-r from-violet-600 via-fuchsia-500 to-amber-500 text-white shadow-2xs'
+                        : actionMeta.kind === 'three'
+                        ? '-skew-x-6 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white shadow-2xs'
+                        : actionMeta.kind === 'dunk'
+                        ? '-skew-x-6 bg-gradient-to-r from-orange-500 to-rose-500 text-white shadow-2xs'
+                        : actionMeta.kind === 'two'
+                        ? 'bg-emerald-500/18 text-emerald-700 dark:bg-emerald-400/22 dark:text-emerald-300'
+                        : 'bg-sky-500/18 text-sky-700 dark:bg-sky-400/22 dark:text-sky-300'
+                    }`}
+                  >
+                    {actionMeta.kind === 'deep_three' ? (
+                      <Sparkles className="h-2.5 w-2.5 shrink-0" />
+                    ) : actionMeta.kind === 'three' ? (
+                      <Flame className="h-2.5 w-2.5 shrink-0 fill-current" />
+                    ) : actionMeta.kind === 'dunk' ? (
+                      <Zap className="h-2.5 w-2.5 shrink-0 fill-current" />
+                    ) : null}
+                    <span>{actionMeta.badgeLabel}</span>
+                  </span>
                 ) : (
                   <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
                 )}
-                <span className="truncate">{game.lastAction}</span>
+                <span className="min-w-0 truncate">{actionMeta.cleanText}</span>
               </motion.div>
             </AnimatePresence>
           </div>

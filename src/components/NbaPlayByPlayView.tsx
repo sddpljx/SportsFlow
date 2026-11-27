@@ -426,7 +426,9 @@ function HighlightStageCard({
             </div>
 
             <p className="mt-1.5 truncate text-sm font-bold tracking-tight text-white sm:text-[15px]">
-              {team ? `${team.nameCn} · ` : ''}
+              {team && !play.textCn.startsWith(team.nameCn)
+                ? `${team.nameCn} · `
+                : ''}
               {play.textCn}
             </p>
 

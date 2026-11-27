@@ -4,8 +4,8 @@ import {
   CalendarDays,
   Eye,
   EyeOff,
+  History,
   Moon,
-  PlayCircle,
   RefreshCw,
   Star,
   Sun,
@@ -57,7 +57,7 @@ export function App() {
   const [sport, setSport] = useState<SportMode>('nba');
   const [view, setView] = useState<'scores' | 'standings'>('scores');
   const showDebugTools = useMemo(() => {
-    if (typeof window === 'undefined') return false;
+    if (!import.meta.env.DEV || typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('debug') === '1';
   }, []);
   const [simulate, setSimulate] = useState<boolean>(false);
@@ -444,10 +444,10 @@ export function App() {
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <div className="flex items-center gap-2.5">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-[11px] font-black tracking-tighter text-white shadow-2xs sm:h-8 sm:w-8 sm:rounded-xl sm:text-xs dark:bg-white dark:text-zinc-950">
-                NF
+                SF
               </div>
               <span className="hidden text-[15px] font-extrabold tracking-tight md:inline">
-                Newsflow
+                SportsFlow
               </span>
             </div>
 
@@ -656,31 +656,6 @@ export function App() {
                   <span />
                 )}
 
-                {isNbaUpcomingMode &&
-                  nbaHistoryBlocks.length === 0 &&
-                  nbaUpcoming?.recentCompletedDate &&
-                  nbaUpcoming.recentCompletedCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void loadPreviousNbaMatchday();
-                      }}
-                      className="hidden items-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/10 px-3 py-1 text-xs font-bold whitespace-nowrap text-amber-700 transition hover:bg-amber-500/18 active:scale-95 sm:inline-flex dark:border-amber-400/30 dark:text-amber-300"
-                    >
-                      <PlayCircle className="h-3.5 w-3.5 text-amber-500" />
-                      <span>
-                        展开最近完赛 (
-                        {
-                          formatBeijingDateMeta(
-                            nbaUpcoming.recentCompletedDate,
-                            todayBeijing
-                          ).monthDay
-                        }{' '}
-                        · {nbaUpcoming.recentCompletedCount}场回放)
-                      </span>
-                    </button>
-                  )}
-
                 {sport === 'nba' && selectedDate !== null && (
                   <button
                     type="button"
@@ -692,7 +667,33 @@ export function App() {
                 )}
               </div>
 
-              <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+                {isNbaUpcomingMode &&
+                  nbaHistoryBlocks.length === 0 &&
+                  nbaUpcoming?.recentCompletedDate &&
+                  nbaUpcoming.recentCompletedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void loadPreviousNbaMatchday();
+                      }}
+                      title="在上方展开最近完赛结果与实况回放"
+                      className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium whitespace-nowrap text-zinc-400 transition hover:bg-zinc-200/60 hover:text-zinc-700 sm:px-2.5 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                    >
+                      <History className="h-3.5 w-3.5 shrink-0" />
+                      <span className="sm:hidden">历史回放</span>
+                      <span className="hidden sm:inline">
+                        {
+                          formatBeijingDateMeta(
+                            nbaUpcoming.recentCompletedDate,
+                            todayBeijing
+                          ).relative
+                        }
+                        回放 ({nbaUpcoming.recentCompletedCount})
+                      </span>
+                    </button>
+                  )}
+
                 {activeFavCount > 0 && (
                   <button
                     type="button"
@@ -984,8 +985,17 @@ export function App() {
         )}
       </main>
 
-      <footer className="mx-auto max-w-6xl px-4 py-8 text-center text-xs text-zinc-400 dark:text-zinc-600">
-        Newsflow Sports
+      <footer className="mx-auto max-w-6xl px-4 py-8 text-center text-xs text-zinc-400 dark:text-zinc-500">
+        <div className="inline-flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
+          <span className="font-semibold text-zinc-500 dark:text-zinc-400">
+            SportsFlow
+          </span>
+          <span className="text-zinc-300 dark:text-zinc-700">/</span>
+          <span>©️Galaxy_Ron</span>
+          <span className="rounded-full border border-zinc-200/80 bg-zinc-100/80 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+            v1.6.0
+          </span>
+        </div>
       </footer>
 
       {/* NBA Detail Sheet */}

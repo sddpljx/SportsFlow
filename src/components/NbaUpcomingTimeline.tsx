@@ -278,69 +278,62 @@ export function NbaUpcomingTimeline({
 
   return (
     <div className="space-y-5 sm:space-y-7">
-      {/* 1. Top Overscroll / Pull-to-Load History Bar */}
-      {hasMoreHistory && (
-        <div
-          style={{
-            paddingTop: pullRatio > 0 ? `${Math.round(pullRatio * 18)}px` : undefined,
-          }}
-          className="flex justify-center transition-[padding] duration-75"
-        >
-          <button
-            type="button"
-            disabled={loadingHistory}
-            onClick={() => {
-              cooldownUntilRef.current = Date.now() + 900;
-              void onLoadPreviousMatchday();
+      {/* 1. Top Pull-to-Load Indicator: hidden at rest when no history is expanded so live/upcoming stays front-and-center */}
+      {hasMoreHistory &&
+        (historyBlocks.length > 0 || pullRatio > 0.05 || loadingHistory) && (
+          <div
+            style={{
+              paddingTop:
+                pullRatio > 0 ? `${Math.round(pullRatio * 16)}px` : undefined,
             }}
-            className={`group relative inline-flex max-w-full items-center gap-1.5 overflow-hidden rounded-full border px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition active:scale-95 sm:gap-2 sm:px-4 sm:py-2 ${
-              pullRatio >= 0.85
-                ? 'border-amber-400/70 bg-amber-500/15 text-amber-700 shadow-xs dark:border-amber-400/50 dark:text-amber-300'
-                : 'border-zinc-200/85 bg-white/95 text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/95 dark:text-zinc-300 dark:hover:text-white'
-            }`}
+            className="flex justify-center transition-[padding] duration-75"
           >
-            {pullRatio > 0.04 && !loadingHistory && (
-              <span
-                style={{ width: `${Math.round(pullRatio * 100)}%` }}
-                className="pointer-events-none absolute inset-y-0 left-0 bg-amber-500/12 transition-[width] duration-75 dark:bg-amber-400/15"
-              />
-            )}
-
-            {loadingHistory ? (
-              <>
-                <Loader2 className="relative z-10 h-3.5 w-3.5 shrink-0 animate-spin text-amber-500 sm:h-4 sm:w-4" />
-                <span className="relative z-10 truncate">
-                  正在加载 {hintDateLabel} 历史赛果...
-                </span>
-              </>
-            ) : (
-              <>
-                <ChevronUp
-                  style={{
-                    transform:
-                      pullRatio > 0.85 ? 'rotate(180deg)' : 'rotate(0deg)',
-                  }}
-                  className="relative z-10 h-3.5 w-3.5 shrink-0 text-amber-500 transition-transform duration-200 group-hover:-translate-y-0.5 sm:h-4 sm:w-4"
+            <button
+              type="button"
+              disabled={loadingHistory}
+              onClick={() => {
+                cooldownUntilRef.current = Date.now() + 900;
+                void onLoadPreviousMatchday();
+              }}
+              className={`group relative inline-flex max-w-full items-center gap-1.5 overflow-hidden rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap transition active:scale-95 sm:px-3.5 sm:py-1.5 ${
+                pullRatio >= 0.85
+                  ? 'border-amber-400/60 bg-amber-500/12 text-amber-700 dark:border-amber-400/45 dark:text-amber-300'
+                  : 'border-dashed border-zinc-200/90 bg-zinc-100/60 text-zinc-500 hover:border-zinc-300 hover:bg-white hover:text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              {pullRatio > 0.04 && !loadingHistory && (
+                <span
+                  style={{ width: `${Math.round(pullRatio * 100)}%` }}
+                  className="pointer-events-none absolute inset-y-0 left-0 bg-amber-500/12 transition-[width] duration-75 dark:bg-amber-400/15"
                 />
-                <span className="relative z-10 truncate sm:hidden">
-                  {pullRatio >= 0.85
-                    ? `松手展开 ${hintDateLabel} 完赛回放`
-                    : historyBlocks.length === 0
-                    ? `上滑或点击查看 ${hintDateLabel} 完赛${recentCompletedCount > 0 ? ` (${recentCompletedCount}场回放)` : '回放'}`
-                    : `继续上滑加载 ${hintDateLabel}`}
-                </span>
-                <span className="relative z-10 hidden sm:inline">
-                  {pullRatio >= 0.85
-                    ? `继续上滑立即展开 ${hintDateLabel} 历史比赛`
-                    : historyBlocks.length === 0
-                    ? `向上滑动或点击加载历史比赛（${hintDateLabel} · 含实况回放）`
-                    : `继续上滑加载更早比赛日（${hintDateLabel}）`}
-                </span>
-              </>
-            )}
-          </button>
-        </div>
-      )}
+              )}
+
+              {loadingHistory ? (
+                <>
+                  <Loader2 className="relative z-10 h-3.5 w-3.5 shrink-0 animate-spin text-zinc-500 dark:text-zinc-400" />
+                  <span className="relative z-10 truncate">
+                    正在加载 {hintDateLabel} 历史赛果...
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ChevronUp
+                    style={{
+                      transform:
+                        pullRatio > 0.85 ? 'rotate(180deg)' : 'rotate(0deg)',
+                    }}
+                    className="relative z-10 h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform duration-200 group-hover:-translate-y-0.5 dark:text-zinc-500"
+                  />
+                  <span className="relative z-10 truncate">
+                    {pullRatio >= 0.85
+                      ? `松手展开 ${hintDateLabel} 历史比赛`
+                      : `继续上滑或点击加载更早比赛日（${hintDateLabel}）`}
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
 
       {/* 2. Prepended Historical Matchdays (Chronological: Oldest -> Newest) */}
       {formattedHistory.map((grp) => (
@@ -507,12 +500,33 @@ export function NbaUpcomingTimeline({
         )}
       </AnimatePresence>
 
-      {/* Subtle Scroll-Up Hint at Bottom When No History Opened Yet */}
+      {/* Low-key Footer Entry at Bottom of Upcoming Stream */}
       {historyBlocks.length === 0 && hasMoreHistory && hasUpcomingContent && (
-        <div className="pt-1 text-center text-xs text-zinc-400 dark:text-zinc-500">
-          <span className="inline-flex items-center gap-1">
-            <ArrowUp className="h-3.5 w-3.5" />
-            在页面顶部继续向上滑动，可逐日展开历史完赛与实况回放
+        <div className="flex flex-col items-center gap-1.5 pt-2 text-center">
+          <button
+            type="button"
+            disabled={loadingHistory}
+            onClick={async () => {
+              cooldownUntilRef.current = Date.now() + 900;
+              const ok = await onLoadPreviousMatchday();
+              if (ok) {
+                scrollSnapRef.current = null;
+                requestAnimationFrame(() => {
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                });
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-zinc-200/90 px-3.5 py-1.5 text-xs font-medium text-zinc-500 transition hover:border-zinc-300 hover:bg-white/80 hover:text-zinc-800 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-900/60 dark:hover:text-zinc-200"
+          >
+            <History className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+            <span>
+              查看最近完赛与实况回放（{hintDateLabel}
+              {recentCompletedCount > 0 ? ` · ${recentCompletedCount}场` : ''}）
+            </span>
+          </button>
+          <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400/90 dark:text-zinc-500">
+            <ArrowUp className="h-3 w-3" />
+            在页面顶部继续上滑也可展开历史比赛
           </span>
         </div>
       )}
