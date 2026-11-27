@@ -11,6 +11,8 @@ import {
   Radio,
   HeartPulse,
   Sparkles,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import type {
   GameDetailResponse,
@@ -21,6 +23,7 @@ import type {
   WinProbPoint,
 } from '../types/nba';
 import { RollingNumber } from './RollingNumber';
+import { ExcitementBadge } from './GameCard';
 import { NbaShotChart } from './NbaShotChart';
 import { NbaPlayerRadar, resolveDistinctColors } from './NbaPlayerRadar';
 import { NbaLeadFlowChart } from './NbaLeadFlowChart';
@@ -42,6 +45,7 @@ interface GameDetailSheetProps {
   error: string | null;
   initialTab?: DetailTab;
   autoStartReplay?: boolean;
+  noSpoiler?: boolean;
   openNonce?: number;
   onClose: () => void;
   onInspectPlayer?: (seed: PlayerCardSeed) => void;
@@ -377,15 +381,21 @@ export function GameDetailSheet({
   error,
   initialTab = 'boxscore',
   autoStartReplay = false,
+  noSpoiler = false,
   openNonce = 0,
   onClose,
   onInspectPlayer,
 }: GameDetailSheetProps) {
   const isMobile = useIsMobile();
-  const [tab, setTab] = useState<DetailTab>(
-    seedGame?.state === 'pre' ? 'preview' : initialTab
-  );
+  const [tab, setTab] = useState<DetailTab>(() => {
+    if (seedGame?.state === 'pre') return 'preview';
+    if (noSpoiler && (seedGame?.state === 'post' || seedGame?.state === 'in')) {
+      return 'live';
+    }
+    return initialTab;
+  });
   const [preSection, setPreSection] = useState<PregameFocusSection>('all');
+  const [spoilerRevealed, setSpoilerRevealed] = useState<boolean>(false);
   const [teamSide, setTeamSide] = useState<'away' | 'home'>('away');
   const [flowMode, setFlowMode] = useState<'lead' | 'winprob'>('lead');
   const [radarFocus, setRadarFocus] = useState<{
@@ -396,20 +406,33 @@ export function GameDetailSheet({
 
   const game = detail?.game ?? seedGame;
   const activeReplay = tab === 'live' ? replaySnap : null;
+  const isSpoilerLocked = Boolean(
+    noSpoiler &&
+      !spoilerRevealed &&
+      game &&
+      (game.state === 'post' || game.state === 'in')
+  );
   const totalInjuries =
     (detail?.preview?.away.injuries.length ?? 0) +
     (detail?.preview?.home.injuries.length ?? 0);
 
   useEffect(() => {
     if (seedGame?.id) {
-      setTab(seedGame.state === 'pre' ? 'preview' : initialTab);
+      if (seedGame.state === 'pre') {
+        setTab('preview');
+      } else if (noSpoiler && (seedGame.state === 'post' || seedGame.state === 'in')) {
+        setTab('live');
+      } else {
+        setTab(initialTab);
+      }
       setPreSection('all');
+      setSpoilerRevealed(false);
       setTeamSide('away');
       setFlowMode('lead');
       setRadarFocus(null);
       setReplaySnap(null);
     }
-  }, [seedGame?.id, seedGame?.state === 'pre', initialTab, openNonce]);
+  }, [seedGame?.id, seedGame?.state === 'pre', noSpoiler, initialTab, openNonce]);
 
   useEffect(() => {
     if (!seedGame) return;
@@ -490,7 +513,7 @@ export function GameDetailSheet({
                 <X className="h-4 w-4" />
               </button>
 
-              <div className="flex items-center justify-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              <div className="flex flex-wrap items-center justify-center gap-2 pr-8 text-xs font-medium text-zinc-500 sm:pr-0 dark:text-zinc-400">
                 {activeReplay ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 font-bold text-amber-600 tabular-nums dark:bg-amber-400/15 dark:text-amber-300">
                     <span
@@ -506,6 +529,11 @@ export function GameDetailSheet({
                       {activeReplay.clock}
                     </span>
                   </span>
+                ) : isSpoilerLocked ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-500/14 px-2.5 py-0.5 font-bold text-violet-700 dark:bg-violet-400/18 dark:text-violet-300">
+                    <EyeOff className="h-3 w-3" />
+                    <span>防剧透保护中 · 从 0 : 0 实况演进</span>
+                  </span>
                 ) : (
                   <span
                     className={
@@ -517,11 +545,47 @@ export function GameDetailSheet({
                     {game.statusText}
                   </span>
                 )}
-                {game.venue && (
+
+                {game.excitement && (
+                  <ExcitementBadge excitement={game.excitement} showScore />
+                )}
+
+                {game.venue && !isSpoilerLocked && (
                   <>
                     <span>·</span>
-                    <span className="max-w-[200px] truncate">{game.venue}</span>
+                    <span className="max-w-[180px] truncate">{game.venue}</span>
                   </>
+                )}
+
+                {noSpoiler && (game.state === 'post' || game.state === 'in') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isSpoilerLocked) {
+                        setSpoilerRevealed(true);
+                      } else {
+                        setSpoilerRevealed(false);
+                        setTab('live');
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition ${
+                      isSpoilerLocked
+                        ? 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:text-white'
+                        : 'border-violet-400/40 bg-violet-500/10 text-violet-700 hover:bg-violet-500/18 dark:text-violet-300'
+                    }`}
+                  >
+                    {isSpoilerLocked ? (
+                      <>
+                        <Eye className="h-3 w-3" />
+                        <span>显示赛果</span>
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="h-3 w-3" />
+                        <span>恢复防剧透</span>
+                      </>
+                    )}
+                  </button>
                 )}
               </div>
 
@@ -537,7 +601,11 @@ export function GameDetailSheet({
                     {game.away.fullNameCn}
                   </span>
                   <span className="text-[11px] text-zinc-400 tabular-nums">
-                    {game.away.record} · {detail?.preview?.away.splitLabelCn || '客场'}
+                    {isSpoilerLocked
+                      ? '客场作战'
+                      : `${game.away.record} · ${
+                          detail?.preview?.away.splitLabelCn || '客场'
+                        }`}
                   </span>
                   {game.state === 'pre' && detail?.preview?.away.streakCn && (
                     <span
@@ -567,36 +635,53 @@ export function GameDetailSheet({
                     <>
                       <div className="flex items-center gap-3">
                         <RollingNumber
-                          value={activeReplay ? activeReplay.awayScore : game.away.score}
+                          value={
+                            isSpoilerLocked
+                              ? activeReplay
+                                ? activeReplay.awayScore
+                                : 0
+                              : activeReplay
+                              ? activeReplay.awayScore
+                              : game.away.score
+                          }
                           className="text-3xl font-extrabold tracking-tight md:text-4xl"
                         />
                         <span className="text-lg font-light text-zinc-300 dark:text-zinc-600">
                           :
                         </span>
                         <RollingNumber
-                          value={activeReplay ? activeReplay.homeScore : game.home.score}
+                          value={
+                            isSpoilerLocked
+                              ? activeReplay
+                                ? activeReplay.homeScore
+                                : 0
+                              : activeReplay
+                              ? activeReplay.homeScore
+                              : game.home.score
+                          }
                           className="text-3xl font-extrabold tracking-tight md:text-4xl"
                         />
                       </div>
 
-                      {(game.away.linescores.length > 0 ||
-                        game.home.linescores.length > 0) && (
-                        <div className="mt-2 grid auto-cols-fr grid-flow-col gap-x-2.5 rounded-xl bg-zinc-100/80 px-3 py-1 text-[11px] tabular-nums dark:bg-zinc-800/80">
-                          {Array.from({ length: maxPeriods }).map((_, idx) => (
-                            <div key={idx} className="flex flex-col items-center">
-                              <span className="text-[10px] text-zinc-400">
-                                {idx < 4 ? `Q${idx + 1}` : `OT${idx - 3}`}
-                              </span>
-                              <span className="font-medium text-zinc-700 dark:text-zinc-300">
-                                {game.away.linescores[idx] ?? '-'}
-                              </span>
-                              <span className="font-medium text-zinc-700 dark:text-zinc-300">
-                                {game.home.linescores[idx] ?? '-'}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                      {!isSpoilerLocked &&
+                        (game.away.linescores.length > 0 ||
+                          game.home.linescores.length > 0) && (
+                          <div className="mt-2 grid auto-cols-fr grid-flow-col gap-x-2.5 rounded-xl bg-zinc-100/80 px-3 py-1 text-[11px] tabular-nums dark:bg-zinc-800/80">
+                            {Array.from({ length: maxPeriods }).map((_, idx) => (
+                              <div key={idx} className="flex flex-col items-center">
+                                <span className="text-[10px] text-zinc-400">
+                                  {idx < 4 ? `Q${idx + 1}` : `OT${idx - 3}`}
+                                </span>
+                                <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                                  {game.away.linescores[idx] ?? '-'}
+                                </span>
+                                <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                                  {game.home.linescores[idx] ?? '-'}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                     </>
                   )}
                 </div>
@@ -612,7 +697,11 @@ export function GameDetailSheet({
                     {game.home.fullNameCn}
                   </span>
                   <span className="text-[11px] text-zinc-400 tabular-nums">
-                    {game.home.record} · {detail?.preview?.home.splitLabelCn || '主场'}
+                    {isSpoilerLocked
+                      ? '主场作战'
+                      : `${game.home.record} · ${
+                          detail?.preview?.home.splitLabelCn || '主场'
+                        }`}
                   </span>
                   {game.state === 'pre' && detail?.preview?.home.streakCn && (
                     <span
@@ -746,7 +835,7 @@ export function GameDetailSheet({
                   </div>
                 )}
 
-                {game.state !== 'pre' && tab === 'boxscore' && (
+                {game.state !== 'pre' && tab === 'boxscore' && !isSpoilerLocked && (
                   <div className="inline-flex rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
                     {(['away', 'home'] as const).map((side) => {
                       const t = side === 'away' ? game.away : game.home;
@@ -797,8 +886,50 @@ export function GameDetailSheet({
                     game={game}
                     preview={detail.preview}
                     focusSection={game.state === 'pre' ? preSection : 'all'}
+                    maskCurrentGameScore={isSpoilerLocked}
                     onInspectPlayer={onInspectPlayer}
                   />
+                ) : tab === 'live' ? (
+                  <NbaPlayByPlayView
+                    plays={detail.plays ?? []}
+                    game={game}
+                    autoStartReplay={(autoStartReplay || isSpoilerLocked) && game.state === 'post'}
+                    spoilerLocked={isSpoilerLocked}
+                    onUnlockSpoiler={() => setSpoilerRevealed(true)}
+                    onReplayComplete={() => setSpoilerRevealed(true)}
+                    onReplaySnapshotChange={setReplaySnap}
+                    onInspectPlayer={onInspectPlayer}
+                  />
+                ) : isSpoilerLocked ? (
+                  <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-violet-300/60 bg-violet-500/[0.04] px-6 py-14 text-center dark:border-violet-500/30 dark:bg-violet-500/[0.06]">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-violet-500/12 text-violet-600 dark:bg-violet-400/18 dark:text-violet-300">
+                      <EyeOff className="h-5 w-5" />
+                    </div>
+                    <h3 className="mt-3 text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                      防剧透模式正在保护本场终场数据
+                    </h3>
+                    <p className="mt-1 max-w-sm text-xs text-zinc-500 dark:text-zinc-400">
+                      球员统计、投篮热图与分差流向图包含全场最终比分。你可以先沉浸观看实况回放（回放结束后将自动解锁），或立即手动揭晓。
+                    </p>
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setTab('live')}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-bold text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                      >
+                        <PlayCircle className="h-3.5 w-3.5" />
+                        <span>返回 0 : 0 实况回放</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSpoilerRevealed(true)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-4 py-1.5 text-xs font-semibold text-zinc-700 transition hover:border-zinc-300 hover:text-zinc-950 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>解除本场防剧透</span>
+                      </button>
+                    </div>
+                  </div>
                 ) : tab === 'boxscore' ? (
                   <PlayerTable
                     players={
@@ -818,14 +949,6 @@ export function GameDetailSheet({
                       setRadarFocus({ id, side: s });
                       setTab('radar');
                     }}
-                  />
-                ) : tab === 'live' ? (
-                  <NbaPlayByPlayView
-                    plays={detail.plays ?? []}
-                    game={game}
-                    autoStartReplay={autoStartReplay && game.state === 'post'}
-                    onReplaySnapshotChange={setReplaySnap}
-                    onInspectPlayer={onInspectPlayer}
                   />
                 ) : tab === 'shots' ? (
                   <NbaShotChart

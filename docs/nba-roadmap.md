@@ -18,6 +18,9 @@
 - **赛前对阵前瞻与实时伤病面板**（`src/components/NbaPregamePreview.tsx`、`src/components/GameDetailSheet.tsx`、`server/nba-dict.ts`）
   - 未开赛（`pre`）卡片底部直接预览双方头号得分核心场均数据对位，点击直达专属赛前前瞻面板；赛中/完赛亦可通过「伤病 & 交手」标签随时查阅。
   - 接入 ESPN 赛前胜率预测（Matchup Predictor）、全中文实时伤病与出战状态报告（`缺阵 / 出战成疑 / 每日观察` + 部位伤因翻译）、核心球星场均对位卡（联动 `PlayerTrendSheet` 近 10 场状态）、近 5 场胜负走势条、本季交手记录及赛季场均实力对比条。
+- **防剧透模式与无剧透比赛精彩度评级**（`src/App.tsx`、`src/components/GameCard.tsx`、`src/components/GameDetailSheet.tsx`、`src/components/NbaPlayByPlayView.tsx`）
+  - 顶栏一键开启/关闭「防剧透模式」（持久化至 `localStorage`）：自动遮蔽完赛与直播卡片比分、各节小分、加时标记、胜负变暗与战绩推演，支持单卡快捷偷看；点开自动从 `0 : 0` 启动实况回放并锁定终场统计（回放结束自动解锁或一键揭晓）。
+  - 后端零额外请求计算四档无剧透「精彩指数」徽章（`🔥 神仙打架`、`⚡ 末节决战`、`🎯 飙分大战`、`⚔️ 激烈交锋`），开启防剧透时历史完赛列表自动按精彩度优先推荐。
 - **深度数据可视化与关注体系**
   - 半场投篮落点与三区热力图（`NbaShotChart.tsx`）、球星六维雷达 PK（`NbaPlayerRadar.tsx`）、分差流向与高潮攻击波（`NbaLeadFlowChart.tsx`）、球员近 10 场状态走势（`PlayerTrendSheet.tsx`）、东西部排名与攻防四象限图（`StandingsView.tsx` / `NbaQuadrantChart.tsx`）、双端同步关注主队。
 
@@ -37,7 +40,7 @@
 
 ---
 
-### P2 · 「防剧透模式（No-Spoiler）」+ 比赛精彩度评级
+### ✅ P2 · 「防剧透模式（No-Spoiler）」+ 比赛精彩度评级（已上线）
 - **解决痛点**：早起补看比赛的球迷希望使用「实况回放 + 重点进球特效」体验悬念，但展开历史赛程时会直接看到终场比分与胜负结果。
 - **功能设计**：
   1. **顶栏/设置一键防剧透开关（持久化至 `localStorage`）**：开启后隐藏所有已完赛（`post`）及进行中（`in`）卡片的总比分、各节小分、胜方圆点与最高分球星数字，点击「实况回放」从 `0 : 0` 开始沉浸观看（在详情页也默认切入回放模式并遮蔽终场分，直至手动展开或回放结束）。

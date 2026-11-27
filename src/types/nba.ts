@@ -34,6 +34,15 @@ export interface TeamSide {
   topPerformers: TopPerformer[];
 }
 
+export type ExcitementTier = 'classic' | 'clutch' | 'shootout' | 'solid';
+
+export interface GameExcitement {
+  score: number;
+  tier: ExcitementTier;
+  labelCn: string;
+  reasonNoSpoiler: string;
+}
+
 export interface NormalizedGame {
   id: string;
   startTimeIso: string;
@@ -51,6 +60,7 @@ export interface NormalizedGame {
   scoringSide?: 'away' | 'home';
   winProbHome?: number;
   lastHighlight?: NbaHighlightKind;
+  excitement?: GameExcitement;
 }
 
 export interface ScoreboardResponse {

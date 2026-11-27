@@ -1,5 +1,7 @@
 import type {
+  ExcitementTier,
   GameDetailResponse,
+  GameExcitement,
   GameFlowSummary,
   GamePreviewData,
   GameState,
@@ -327,6 +329,179 @@ function parseLiveSituation(
   };
 }
 
+function computeScoreboardExcitement(
+  state: GameState,
+  period: number,
+  away: TeamSide,
+  home: TeamSide
+): GameExcitement | undefined {
+  if (state === 'pre') return undefined;
+  if (state === 'in' && period < 4) return undefined;
+  if (away.score === null || home.score === null) return undefined;
+
+  const awayScore = away.score;
+  const homeScore = home.score;
+  if (awayScore === 0 && homeScore === 0) return undefined;
+
+  const finalMargin = Math.abs(awayScore - homeScore);
+  const isOt = period > 4 || away.linescores.length > 4 || home.linescores.length > 4;
+
+  const qLen = Math.min(away.linescores.length, home.linescores.length);
+  let cumA = 0;
+  let cumH = 0;
+  let lastSign = 0;
+  let quarterLeadSwaps = 0;
+  let q3Margin = finalMargin;
+  let regTotal = awayScore + homeScore;
+  let q4Swing = 0;
+
+  if (qLen >= 4) {
+    regTotal =
+      away.linescores.slice(0, 4).reduce((s, v) => s + v, 0) +
+      home.linescores.slice(0, 4).reduce((s, v) => s + v, 0);
+    q4Swing = Math.abs((away.linescores[3] ?? 0) - (home.linescores[3] ?? 0));
+  }
+
+  for (let i = 0; i < qLen; i++) {
+    cumA += away.linescores[i] ?? 0;
+    cumH += home.linescores[i] ?? 0;
+    const diff = cumH - cumA;
+    if (i === 2) {
+      q3Margin = Math.abs(diff);
+    }
+    const sign = Math.sign(diff);
+    if (i > 0 && diff === 0) {
+      quarterLeadSwaps += 1;
+    } else if (sign !== 0) {
+      if (lastSign !== 0 && sign !== lastSign) {
+        quarterLeadSwaps += 1;
+      }
+      lastSign = sign;
+    }
+  }
+
+  const awayTopPts =
+    parseFloat(away.topPerformers.find((p) => p.category === 'points')?.value || '0') || 0;
+  const homeTopPts =
+    parseFloat(home.topPerformers.find((p) => p.category === 'points')?.value || '0') || 0;
+  const maxStarPts = Math.max(awayTopPts, homeTopPts);
+  const dualStar30 = awayTopPts >= 30 && homeTopPts >= 30;
+
+  let raw =
+    finalMargin <= 1
+      ? 87
+      : finalMargin <= 3
+      ? 82
+      : finalMargin <= 5
+      ? 76
+      : finalMargin <= 8
+      ? 68
+      : finalMargin <= 12
+      ? 58
+      : finalMargin <= 16
+      ? 46
+      : 32;
+
+  if (isOt) raw += 14;
+  if (q3Margin <= 4) raw += 6;
+  else if (q3Margin <= 8) raw += 3;
+  raw += Math.min(10, quarterLeadSwaps * 4);
+  if (q4Swing >= 10 && finalMargin <= 8) raw += 5;
+  if (regTotal >= 246) raw += 8;
+  else if (regTotal >= 236) raw += 4;
+  if (maxStarPts >= 44) raw += 8;
+  else if (maxStarPts >= 36) raw += 4;
+  if (dualStar30) raw += 6;
+
+  const score = Math.min(99, Math.max(30, Math.round(raw)));
+
+  let tier: ExcitementTier | null = null;
+  let labelCn = '';
+  let reasonNoSpoiler = '';
+
+  if (score >= 88 || isOt || (finalMargin <= 2 && score >= 84)) {
+    tier = 'classic';
+    labelCn = '神仙打架';
+    reasonNoSpoiler = '悬念拉满 · 强烈推荐回放';
+  } else if (finalMargin <= 6 && score >= 75) {
+    tier = 'clutch';
+    labelCn = '末节决战';
+    reasonNoSpoiler = '决胜时刻见分晓';
+  } else if (
+    (regTotal >= 240 || maxStarPts >= 42 || dualStar30) &&
+    finalMargin <= 15 &&
+    score >= 68
+  ) {
+    tier = 'shootout';
+    labelCn = '飙分大战';
+    reasonNoSpoiler = '火力全开 · 高能对攻';
+  } else if (score >= 68) {
+    tier = 'solid';
+    labelCn = '激烈交锋';
+    reasonNoSpoiler = '攻防胶着 · 场面精彩';
+  }
+
+  if (!tier) return undefined;
+
+  return {
+    score: tier === 'classic' ? Math.max(89, score) : tier === 'shootout' ? Math.max(75, score) : score,
+    tier,
+    labelCn,
+    reasonNoSpoiler,
+  };
+}
+
+function refineExcitementWithFlow(
+  base: GameExcitement | undefined,
+  game: NormalizedGame,
+  flowSummary: GameFlowSummary,
+  plays: NbaPlayItem[]
+): GameExcitement | undefined {
+  if (game.state === 'pre') return undefined;
+  if (game.state === 'in' && game.period < 4) return undefined;
+  if (game.away.score === null || game.home.score === null) return base;
+
+  const finalMargin = Math.abs(game.away.score - game.home.score);
+  const clutchBuckets = plays.filter((p) => p.highlight === 'clutch').length;
+  const leadBonus =
+    flowSummary.leadChanges >= 16
+      ? 10
+      : flowSummary.leadChanges >= 10
+      ? 6
+      : flowSummary.leadChanges >= 6
+      ? 3
+      : 0;
+  const tieBonus = flowSummary.ties >= 8 ? 4 : flowSummary.ties >= 4 ? 2 : 0;
+  const clutchBonus = clutchBuckets >= 3 ? 6 : clutchBuckets >= 1 ? 3 : 0;
+
+  const seedScore = base?.score ?? (finalMargin <= 10 ? 64 : 46);
+  const boosted = Math.min(99, seedScore + leadBonus + tieBonus + clutchBonus);
+
+  if (boosted >= 89 && finalMargin <= 7) {
+    return {
+      score: boosted,
+      tier: 'classic',
+      labelCn: '神仙打架',
+      reasonNoSpoiler: '交替领先频繁 · 悬念留到最后',
+    };
+  }
+  if (!base && boosted >= 75 && finalMargin <= 8) {
+    return {
+      score: boosted,
+      tier: 'clutch',
+      labelCn: '末节决战',
+      reasonNoSpoiler: '决胜时刻见分晓',
+    };
+  }
+  if (base) {
+    return {
+      ...base,
+      score: Math.max(base.score, boosted),
+    };
+  }
+  return undefined;
+}
+
 function normalizeEvent(ev: any): NormalizedGame | null {
   const comp = ev?.competitions?.[0];
   if (!comp) return null;
@@ -359,6 +534,7 @@ function normalizeEvent(ev: any): NormalizedGame | null {
   }
 
   const liveExtra = parseLiveSituation(comp, state, period, displayClock, away, home);
+  const excitement = computeScoreboardExcitement(state, period, away, home);
 
   return {
     id: String(ev.id),
@@ -379,6 +555,7 @@ function normalizeEvent(ev: any): NormalizedGame | null {
     home,
     venue: comp.venue?.fullName,
     ...liveExtra,
+    excitement,
   };
 }
 
@@ -601,7 +778,7 @@ export async function getScoreboardByBeijingDate(
   const usPrevDay = toCompactDate(shiftDate(beijingDate, -1));
   const usSameDay = toCompactDate(beijingDate);
 
-  const cacheKey = `nba:scoreboard:bj:v3:${beijingDate}`;
+  const cacheKey = `nba:scoreboard:bj:v4:${beijingDate}`;
   const {
     data: baseGames,
     fromCache,
@@ -2053,7 +2230,7 @@ export async function getGameDetail(
   simulate = false
 ): Promise<GameDetailResponse> {
   const { data: baseDetail } = await apiCache.getOrFetch(
-    `nba:detail:v5:${eventId}`,
+    `nba:detail:v6:${eventId}`,
     12_000,
     async () => {
       const raw = await fetchJson(`${ESPN_SUMMARY_URL}?event=${encodeURIComponent(eventId)}`);
@@ -2160,6 +2337,15 @@ export async function getGameDetail(
       );
 
       const preview = parseGamePreview(raw, game, awayMap, homeMap);
+      const refinedExcitement = refineExcitementWithFlow(
+        game.excitement,
+        game,
+        flowSummary,
+        plays
+      );
+      if (refinedExcitement) {
+        game.excitement = refinedExcitement;
+      }
 
       return {
         game,

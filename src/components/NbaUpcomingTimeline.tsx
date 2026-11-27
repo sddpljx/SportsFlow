@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronUp,
+  Flame,
   History,
   Loader2,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ interface NbaUpcomingTimelineProps {
   hasMoreHistory: boolean;
   nextHintDate: string;
   onlyFavorites: boolean;
+  noSpoiler?: boolean;
   rawUpcomingTotal: number;
   scrollSnapRef: React.MutableRefObject<{
     scrollHeight: number;
@@ -55,6 +57,7 @@ export function NbaUpcomingTimeline({
   hasMoreHistory,
   nextHintDate,
   onlyFavorites,
+  noSpoiler = false,
   rawUpcomingTotal,
   scrollSnapRef,
   onLoadPreviousMatchday,
@@ -238,16 +241,24 @@ export function NbaUpcomingTimeline({
         const aFav = isGameFav(a) ? 0 : 1;
         const bFav = isGameFav(b) ? 0 : 1;
         if (aFav !== bFav) return aFav - bFav;
+        if (noSpoiler) {
+          const scoreDiff = (b.excitement?.score ?? 0) - (a.excitement?.score ?? 0);
+          if (scoreDiff !== 0) return scoreDiff;
+        }
         return a.startTimeIso.localeCompare(b.startTimeIso);
       });
+      const thrillCount = items.filter(
+        (g) => g.excitement && g.excitement.tier !== 'solid'
+      ).length;
       return {
         date: blk.date,
         meta,
         items,
+        thrillCount,
         rawCount: blk.games.length,
       };
     });
-  }, [historyBlocks, todayBeijing, onlyFavorites, isFavoriteTeam]);
+  }, [historyBlocks, todayBeijing, onlyFavorites, noSpoiler, isFavoriteTeam]);
 
   const hintMeta = formatBeijingDateMeta(nextHintDate, todayBeijing);
   const hintDateLabel =
@@ -340,6 +351,12 @@ export function NbaUpcomingTimeline({
             <span className="text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
               已完赛 · {grp.items.length} 场可看回放
             </span>
+            {grp.thrillCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/12 px-2 py-0.5 text-[10px] font-bold text-orange-600 tabular-nums dark:bg-orange-400/15 dark:text-amber-300">
+                <Flame className="h-2.5 w-2.5" />
+                <span>{grp.thrillCount} 场高能对决</span>
+              </span>
+            )}
             <div className="h-px flex-1 bg-zinc-200/70 dark:bg-zinc-800" />
           </div>
 
@@ -353,6 +370,7 @@ export function NbaUpcomingTimeline({
                 <GameCard
                   key={g.id}
                   game={g}
+                  noSpoiler={noSpoiler}
                   onSelect={onSelectGame}
                   onOpenReplay={onOpenReplay}
                   isFavoriteTeam={isFavoriteTeam}
@@ -417,6 +435,7 @@ export function NbaUpcomingTimeline({
                   <GameCard
                     key={g.id}
                     game={g}
+                    noSpoiler={noSpoiler}
                     onSelect={onSelectGame}
                     onOpenReplay={(chosen) => onOpenReplay(chosen)}
                     isFavoriteTeam={isFavoriteTeam}

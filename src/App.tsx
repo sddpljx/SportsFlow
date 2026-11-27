@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   CalendarDays,
+  Eye,
+  EyeOff,
   Moon,
   PlayCircle,
   RefreshCw,
@@ -60,7 +62,23 @@ export function App() {
   }, []);
   const [simulate, setSimulate] = useState<boolean>(false);
   const [onlyFavorites, setOnlyFavorites] = useState<boolean>(false);
+  const [noSpoiler, setNoSpoiler] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('newsflow:nba:no_spoiler') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('newsflow:nba:no_spoiler', noSpoiler ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [noSpoiler]);
 
   // NBA State (null = default Upcoming Games Stream; YYYY-MM-DD = Date Filter)
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -72,13 +90,24 @@ export function App() {
     useState<PlayerCardSeed | null>(null);
 
   const openNbaGameDetail = useCallback(
-    (chosen: NormalizedGame, tab: DetailTab = 'boxscore', autoReplay = false) => {
-      setDetailInitialTab(tab);
-      setDetailAutoReplay(autoReplay);
+    (chosen: NormalizedGame, tab?: DetailTab, autoReplay = false) => {
+      const resolvedTab: DetailTab =
+        tab ??
+        (chosen.state === 'pre'
+          ? 'preview'
+          : noSpoiler && (chosen.state === 'post' || chosen.state === 'in')
+          ? 'live'
+          : 'boxscore');
+      const resolvedAutoReplay =
+        autoReplay ||
+        (noSpoiler && chosen.state === 'post' && resolvedTab === 'live');
+
+      setDetailInitialTab(resolvedTab);
+      setDetailAutoReplay(resolvedAutoReplay);
       setDetailOpenNonce((n) => n + 1);
       setSelectedNbaGame(chosen);
     },
-    []
+    [noSpoiler]
   );
 
   // LOL State
@@ -295,9 +324,13 @@ export function App() {
       const aFav = isNbaGameFav(a) ? 0 : 1;
       const bFav = isNbaGameFav(b) ? 0 : 1;
       if (aFav !== bFav) return aFav - bFav;
+      if (noSpoiler && a.state === 'post') {
+        const exDiff = (b.excitement?.score ?? 0) - (a.excitement?.score ?? 0);
+        if (exDiff !== 0) return exDiff;
+      }
       return a.startTimeIso.localeCompare(b.startTimeIso);
     });
-  }, [rawNbaGames, onlyFavorites, isNbaGameFav]);
+  }, [rawNbaGames, onlyFavorites, noSpoiler, isNbaGameFav]);
 
   const nbaUpcomingGrouped = useMemo(() => {
     if (!nbaUpcoming) {
@@ -487,6 +520,32 @@ export function App() {
                 );
               })}
             </div>
+
+            {sport === 'nba' && (
+              <button
+                type="button"
+                onClick={() => setNoSpoiler((v) => !v)}
+                title={
+                  noSpoiler
+                    ? '防剧透模式已开启：隐藏比分与胜负，点击从 0:0 看实况回放'
+                    : '开启防剧透模式：隐藏完赛/直播比分，安心补看实况回放'
+                }
+                className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
+                  noSpoiler
+                    ? 'border-violet-500/45 bg-violet-500/14 text-violet-700 dark:border-violet-400/40 dark:bg-violet-400/18 dark:text-violet-300'
+                    : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-white'
+                }`}
+              >
+                {noSpoiler ? (
+                  <EyeOff className="h-3.5 w-3.5 text-violet-600 dark:text-violet-300" />
+                ) : (
+                  <Eye className="h-3.5 w-3.5 text-zinc-400" />
+                )}
+                <span className="hidden sm:inline">
+                  {noSpoiler ? '防剧透开' : '防剧透'}
+                </span>
+              </button>
+            )}
 
             {showDebugTools && (
               <button
@@ -695,6 +754,7 @@ export function App() {
                     hasMoreHistory={nbaHasMoreHistory}
                     nextHintDate={nbaNextHistoryDate}
                     onlyFavorites={onlyFavorites}
+                    noSpoiler={noSpoiler}
                     rawUpcomingTotal={nbaUpcomingGrouped.rawTotal}
                     scrollSnapRef={timelineScrollSnapRef}
                     onLoadPreviousMatchday={loadPreviousNbaMatchday}
@@ -790,6 +850,7 @@ export function App() {
                     <GameCard
                       key={g.id}
                       game={g}
+                      noSpoiler={noSpoiler}
                       onSelect={(chosen) => openNbaGameDetail(chosen)}
                       onOpenReplay={(chosen) =>
                         openNbaGameDetail(chosen, 'live', chosen.state === 'post')
@@ -928,6 +989,7 @@ export function App() {
         error={nbaDetailError}
         initialTab={detailInitialTab}
         autoStartReplay={detailAutoReplay}
+        noSpoiler={noSpoiler}
         openNonce={detailOpenNonce}
         onClose={() => setSelectedNbaGame(null)}
         onInspectPlayer={setInspectedNbaPlayer}

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  CheckCircle2,
+  Eye,
   Flame,
   FastForward,
   Pause,
@@ -31,6 +33,9 @@ interface NbaPlayByPlayViewProps {
   plays: NbaPlayItem[];
   game: NormalizedGame;
   autoStartReplay?: boolean;
+  spoilerLocked?: boolean;
+  onUnlockSpoiler?: () => void;
+  onReplayComplete?: () => void;
   onReplaySnapshotChange?: (snap: ReplayScoreSnapshot | null) => void;
   onInspectPlayer?: (seed: PlayerCardSeed) => void;
 }
@@ -494,6 +499,9 @@ export function NbaPlayByPlayView({
   plays,
   game,
   autoStartReplay = false,
+  spoilerLocked = false,
+  onUnlockSpoiler,
+  onReplayComplete,
   onReplaySnapshotChange,
   onInspectPlayer,
 }: NbaPlayByPlayViewProps) {
@@ -507,6 +515,7 @@ export function NbaPlayByPlayView({
   const [replayPace, setReplayPace] = useState<ReplayPaceFilter>('scoring');
   const [speed, setSpeed] = useState<1 | 2 | 4>(1);
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
+  const [replayFinishedBanner, setReplayFinishedBanner] = useState<boolean>(false);
 
   // Feed Browse Filters (used when inspecting feed)
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('all');
@@ -528,19 +537,28 @@ export function NbaPlayByPlayView({
 
   // Pick initial showcase highlight when opening a finished/live game without active replay
   useEffect(() => {
+    setReplayFinishedBanner(false);
     if (plays.length === 0) {
       setStagePlay(null);
       return;
     }
     if (autoStartReplay && plays.length > 0) {
       const firstIdx = plays.findIndex((p) => p.scoringPlay) ?? 0;
-      const startIdx = firstIdx >= 0 ? firstIdx : 0;
+      const startIdx = spoilerLocked ? 0 : firstIdx >= 0 ? firstIdx : 0;
       setReplayIndex(startIdx);
       setIsPlaying(true);
       const p = plays[startIdx];
       if (p && (p.highlight || p.scoringPlay)) {
         triggerStage(p);
+      } else {
+        setStagePlay(null);
       }
+      return;
+    }
+
+    if (spoilerLocked) {
+      setReplayIndex(0);
+      setStagePlay(null);
       return;
     }
 
@@ -557,6 +575,14 @@ export function NbaPlayByPlayView({
       setStageNonce(1);
     }
   }, [game.id, autoStartReplay]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Ensure re-enabling spoiler lock never leaves replayIndex at null (which would expose end-of-game feed)
+  useEffect(() => {
+    if (spoilerLocked && replayIndex === null && plays.length > 0) {
+      setReplayIndex(0);
+      setStagePlay(null);
+    }
+  }, [spoilerLocked, replayIndex, plays.length]);
 
   // Auto-fire Highlight Stage on newly streamed live plays ('in' state)
   const prevPlayCountRef = useRef<number>(plays.length);
@@ -608,6 +634,10 @@ export function NbaPlayByPlayView({
       const nxt = findNextReplayIdx(currIdx);
       if (nxt === null) {
         setIsPlaying(false);
+        if (spoilerLocked) {
+          setReplayFinishedBanner(true);
+          onReplayComplete?.();
+        }
         return;
       }
       setReplayIndex(nxt);
@@ -696,15 +726,21 @@ export function NbaPlayByPlayView({
     return Array.from(set).sort((a, b) => a - b);
   }, [plays]);
 
+  const effectiveReplayIdx = spoilerLocked ? replayIndex ?? 0 : replayIndex;
+
   // Visible plays in the feed:
-  // - When replay is active (replayIndex !== null), slice 0..replayIndex and reverse so latest play sits right under the Stage!
+  // - When replay is active (effectiveReplayIdx !== null), slice 0..effectiveReplayIdx and reverse so latest play sits right under the Stage!
   // - Otherwise show full feed in reverse chronological order (Q4 end -> Q1 start) with user's period/category filter.
   const visibleFeed = useMemo(() => {
     const source =
-      replayIndex !== null ? plays.slice(0, replayIndex + 1) : plays;
+      effectiveReplayIdx !== null ? plays.slice(0, effectiveReplayIdx + 1) : plays;
 
     const filtered = source.filter((p) => {
-      if (replayIndex === null && periodFilter !== 'all' && p.period !== periodFilter) {
+      if (
+        effectiveReplayIdx === null &&
+        periodFilter !== 'all' &&
+        p.period !== periodFilter
+      ) {
         return false;
       }
       if (feedFilter === 'scoring') return p.scoringPlay;
@@ -713,7 +749,7 @@ export function NbaPlayByPlayView({
     });
 
     return [...filtered].reverse();
-  }, [plays, replayIndex, periodFilter, feedFilter]);
+  }, [plays, effectiveReplayIdx, periodFilter, feedFilter]);
 
   if (plays.length === 0) {
     return (
@@ -734,12 +770,20 @@ export function NbaPlayByPlayView({
   }
 
   const progressPct =
-    replayIndex !== null && plays.length > 1
-      ? Math.round((replayIndex / (plays.length - 1)) * 100)
+    effectiveReplayIdx !== null && plays.length > 1
+      ? Math.round((effectiveReplayIdx / (plays.length - 1)) * 100)
       : 100;
 
   return (
     <div className="space-y-3.5">
+      {replayFinishedBanner && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/12 dark:text-emerald-300">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+            <span>实况回放已完结 · 已自动为你解锁终场比分与全部统计图表</span>
+          </div>
+        </div>
+      )}
       {/* 1. Broadcast Highlight FX Stage */}
       <AnimatePresence mode="wait">
         {stagePlay && (
@@ -795,16 +839,30 @@ export function NbaPlayByPlayView({
               <span>末节决战</span>
             </button>
 
-            {replayIndex !== null && (
-              <button
-                type="button"
-                onClick={handleResetReplay}
-                title="退出回放进度，显示终场完整记录"
-                className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>终场全览</span>
-              </button>
+            {spoilerLocked ? (
+              onUnlockSpoiler && (
+                <button
+                  type="button"
+                  onClick={onUnlockSpoiler}
+                  title="解除防剧透保护，查看终场完整实况与技术统计"
+                  className="inline-flex items-center gap-1 rounded-full border border-violet-400/45 bg-violet-500/10 px-2.5 py-1.5 text-xs font-semibold text-violet-700 transition hover:bg-violet-500/18 dark:border-violet-400/35 dark:text-violet-300"
+                >
+                  <Eye className="h-3 w-3" />
+                  <span>揭晓终场赛果</span>
+                </button>
+              )
+            ) : (
+              replayIndex !== null && (
+                <button
+                  type="button"
+                  onClick={handleResetReplay}
+                  title="退出回放进度，显示终场完整记录"
+                  className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>终场全览</span>
+                </button>
+              )
             )}
           </div>
 
@@ -878,49 +936,64 @@ export function NbaPlayByPlayView({
               />
             </div>
 
-            {/* Highlight Event Pins along Scrubber */}
-            {highlightPlays.map((hp) => {
-              const leftPct =
-                plays.length > 1 ? (hp.seq / (plays.length - 1)) * 100 : 0;
-              const isMajor =
-                hp.highlight === 'clutch' ||
-                hp.highlight === 'dunk' ||
-                hp.highlight === 'deep_three';
-              if (!isMajor && highlightPlays.length > 26) return null;
-              return (
-                <button
-                  key={hp.id}
-                  type="button"
-                  title={`${formatPeriodLabel(hp.period)} ${hp.clock} · ${hp.highlightLabel || hp.textCn}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setReplayIndex(hp.seq);
-                    triggerStage(hp);
-                  }}
-                  style={{ left: `${leftPct}%` }}
-                  className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[1px] transition hover:scale-150 ${
-                    hp.highlight === 'clutch'
-                      ? 'h-2.5 w-2.5 bg-amber-400 ring-1 ring-zinc-900/40'
-                      : hp.highlight === 'dunk'
-                      ? 'h-2 w-2 bg-orange-500'
-                      : 'h-2 w-2 bg-cyan-400'
-                  }`}
-                />
-              );
-            })}
+            {/* Highlight Event Pins along Scrubber (hidden ahead of cursor when spoilerLocked!) */}
+            {highlightPlays
+              .filter((hp) => !spoilerLocked || hp.seq <= (effectiveReplayIdx ?? 0))
+              .map((hp) => {
+                const leftPct =
+                  plays.length > 1 ? (hp.seq / (plays.length - 1)) * 100 : 0;
+                const isMajor =
+                  hp.highlight === 'clutch' ||
+                  hp.highlight === 'dunk' ||
+                  hp.highlight === 'deep_three';
+                if (!isMajor && highlightPlays.length > 26) return null;
+                return (
+                  <button
+                    key={hp.id}
+                    type="button"
+                    title={`${formatPeriodLabel(hp.period)} ${hp.clock} · ${
+                      hp.highlightLabel || hp.textCn
+                    }`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setReplayIndex(hp.seq);
+                      triggerStage(hp);
+                    }}
+                    style={{ left: `${leftPct}%` }}
+                    className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[1px] transition hover:scale-150 ${
+                      hp.highlight === 'clutch'
+                        ? 'h-2.5 w-2.5 bg-amber-400 ring-1 ring-zinc-900/40'
+                        : hp.highlight === 'dunk'
+                        ? 'h-2 w-2 bg-orange-500'
+                        : 'h-2 w-2 bg-cyan-400'
+                    }`}
+                  />
+                );
+              })}
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
             <span>
-              {replayIndex !== null && plays[replayIndex]
-                ? `回放进度：${formatPeriodLabel(plays[replayIndex].period)} ${
-                    plays[replayIndex].clock
-                  } (${replayIndex + 1}/${plays.length})`
+              {spoilerLocked && effectiveReplayIdx !== null && plays[effectiveReplayIdx]
+                ? `防剧透实况演进：${formatPeriodLabel(
+                    plays[effectiveReplayIdx].period
+                  )} ${plays[effectiveReplayIdx].clock}`
+                : effectiveReplayIdx !== null && plays[effectiveReplayIdx]
+                ? `回放进度：${formatPeriodLabel(plays[effectiveReplayIdx].period)} ${
+                    plays[effectiveReplayIdx].clock
+                  } (${effectiveReplayIdx + 1}/${plays.length})`
                 : game.state === 'in'
                 ? `实时直播流 · 已更新 ${plays.length} 回合`
                 : `全场共 ${plays.length} 回合 · 含 ${highlightPlays.length} 个高光进球（点击菱形锚点直达特效）`}
             </span>
-            <span>Q1 → {periodsAvailable.length > 4 ? 'OT' : 'Q4'}</span>
+            <span>
+              Q1 →{' '}
+              {spoilerLocked
+                ? '终场'
+                : periodsAvailable.length > 4
+                ? 'OT'
+                : 'Q4'}
+            </span>
           </div>
         </div>
       </div>
@@ -930,14 +1003,21 @@ export function NbaPlayByPlayView({
         <div className="flex items-center gap-1.5">
           {(
             [
-              { id: 'all', label: `全部 (${plays.length})` },
+              {
+                id: 'all',
+                label: spoilerLocked ? '全部回合' : `全部 (${plays.length})`,
+              },
               {
                 id: 'scoring',
-                label: `仅看得分 (${plays.filter((p) => p.scoringPlay).length})`,
+                label: spoilerLocked
+                  ? '仅看得分'
+                  : `仅看得分 (${plays.filter((p) => p.scoringPlay).length})`,
               },
               {
                 id: 'highlights',
-                label: `高光进球 (${highlightPlays.length})`,
+                label: spoilerLocked
+                  ? '高光进球'
+                  : `高光进球 (${highlightPlays.length})`,
               },
             ] as const
           ).map((f) => {
@@ -962,7 +1042,7 @@ export function NbaPlayByPlayView({
           })}
         </div>
 
-        {replayIndex === null && periodsAvailable.length > 1 && (
+        {effectiveReplayIdx === null && periodsAvailable.length > 1 && (
           <div className="no-scrollbar flex items-center gap-1 overflow-x-auto">
             <button
               type="button"

@@ -29,6 +29,7 @@ interface NbaPregamePreviewProps {
   game: NormalizedGame;
   preview?: GamePreviewData;
   focusSection?: PregameFocusSection;
+  maskCurrentGameScore?: boolean;
   onInspectPlayer?: (seed: PlayerCardSeed) => void;
 }
 
@@ -498,6 +499,7 @@ export function NbaPregamePreview({
   game,
   preview,
   focusSection = 'all',
+  maskCurrentGameScore = false,
   onInspectPlayer,
 }: NbaPregamePreviewProps) {
   if (!preview) {
@@ -702,8 +704,9 @@ export function NbaPregamePreview({
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {preview.seasonSeries.games.map((sg) => {
-              const isPost = sg.state === 'post';
-              const isIn = sg.state === 'in';
+              const hideCurrent = sg.isCurrentGame && maskCurrentGameScore;
+              const isPost = sg.state === 'post' && !hideCurrent;
+              const isIn = sg.state === 'in' && !hideCurrent;
               return (
                 <div
                   key={sg.id}
