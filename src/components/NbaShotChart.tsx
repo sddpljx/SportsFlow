@@ -1,7 +1,23 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Flame, Crosshair } from 'lucide-react';
+import { Flame, Crosshair, Radio } from 'lucide-react';
 import type { NbaShotPoint, PlayerStatLine, ShotZone, TeamSide } from '../types/nba';
+import { resolveDistinctColors } from './NbaPlayerRadar';
+
+export function nbaClockToElapsedSec(period: number, clock: string): number {
+  const clean = String(clock || '').trim();
+  let rem = 0;
+  if (clean.includes(':')) {
+    const [mStr, sStr] = clean.split(':');
+    rem = (Number(mStr) || 0) * 60 + (parseFloat(sStr || '0') || 0);
+  } else {
+    rem = parseFloat(clean) || 0;
+  }
+  const periodLen = period <= 4 ? 720 : 300;
+  const prior =
+    period <= 4 ? (Math.max(1, period) - 1) * 720 : 2880 + (period - 5) * 300;
+  return prior + Math.max(0, periodLen - rem);
+}
 
 interface NbaShotChartProps {
   shots: NbaShotPoint[];
@@ -9,6 +25,8 @@ interface NbaShotChartProps {
   home: TeamSide;
   awayPlayers: PlayerStatLine[];
   homePlayers: PlayerStatLine[];
+  replayCursorSec?: number | null;
+  compact?: boolean;
 }
 
 function zoneStats(list: NbaShotPoint[], zone: ShotZone) {
@@ -33,19 +51,43 @@ export function NbaShotChart({
   home,
   awayPlayers,
   homePlayers,
+  replayCursorSec = null,
+  compact = false,
 }: NbaShotChartProps) {
-  const [side, setSide] = useState<'away' | 'home'>('away');
+  const [side, setSide] = useState<'away' | 'home' | 'both'>(() =>
+    compact ? 'both' : 'away'
+  );
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>('all');
   const [onlyClutch, setOnlyClutch] = useState<boolean>(false);
-  const [showHeatZones, setShowHeatZones] = useState<boolean>(true);
+  const [showHeatZones, setShowHeatZones] = useState<boolean>(() => !compact);
   const [activeShotId, setActiveShotId] = useState<string | null>(null);
 
-  const activeTeam = side === 'away' ? away : home;
-  const roster = side === 'away' ? awayPlayers : homePlayers;
+  const [distinctAwayColor, distinctHomeColor] = resolveDistinctColors(
+    away.color,
+    home.color
+  );
+
+  const timeFilteredShots = useMemo(() => {
+    if (replayCursorSec === null || replayCursorSec === undefined) return shots;
+    return shots.filter(
+      (s) => nbaClockToElapsedSec(s.period, s.clock) <= replayCursorSec + 0.75
+    );
+  }, [shots, replayCursorSec]);
+
+  const activeTeam = side === 'home' ? home : away;
+  const roster =
+    side === 'both'
+      ? [...awayPlayers, ...homePlayers]
+      : side === 'away'
+      ? awayPlayers
+      : homePlayers;
 
   const sideShots = useMemo(
-    () => shots.filter((s) => s.side === side),
-    [shots, side]
+    () =>
+      side === 'both'
+        ? timeFilteredShots
+        : timeFilteredShots.filter((s) => s.side === side),
+    [timeFilteredShots, side]
   );
 
   // Build quick-filter pills for top shooters on this team
@@ -87,9 +129,15 @@ export function NbaShotChart({
   const totalAtt = visibleShots.length;
   const totalPct = totalAtt > 0 ? ((totalMade / totalAtt) * 100).toFixed(1) : '0.0';
 
+  const latestSyncedShot = useMemo(() => {
+    if (replayCursorSec === null || visibleShots.length === 0) return null;
+    return visibleShots[visibleShots.length - 1];
+  }, [replayCursorSec, visibleShots]);
+
   const activeShot = useMemo(
-    () => visibleShots.find((s) => s.id === activeShotId) ?? null,
-    [visibleShots, activeShotId]
+    () =>
+      visibleShots.find((s) => s.id === activeShotId) ?? latestSyncedShot ?? null,
+    [visibleShots, activeShotId, latestSyncedShot]
   );
 
   if (shots.length === 0) {
@@ -111,15 +159,20 @@ export function NbaShotChart({
       {/* Top Controls: Team Toggle + Clutch + Heat Overlay */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
-          {(['away', 'home'] as const).map((tSide) => {
-            const t = tSide === 'away' ? away : home;
-            const active = side === tSide;
+          {(
+            [
+              { id: 'away' as const, label: away.nameCn, logo: away.logo },
+              { id: 'home' as const, label: home.nameCn, logo: home.logo },
+              { id: 'both' as const, label: '双队同屏', logo: '' },
+            ] as const
+          ).map((tItem) => {
+            const active = side === tItem.id;
             return (
               <button
-                key={tSide}
+                key={tItem.id}
                 type="button"
                 onClick={() => {
-                  setSide(tSide);
+                  setSide(tItem.id);
                   setSelectedPlayerId('all');
                   setActiveShotId(null);
                 }}
@@ -131,52 +184,64 @@ export function NbaShotChart({
               >
                 {active && (
                   <motion.div
-                    layoutId="shot-team-pill"
+                    layoutId={compact ? 'shot-team-pill-compact' : 'shot-team-pill'}
                     transition={{ type: 'spring', stiffness: 500, damping: 36 }}
                     className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
                   />
                 )}
-                <img
-                  src={t.logo}
-                  alt={t.nameCn}
-                  className="relative z-10 h-4 w-4 shrink-0 object-contain"
-                />
-                <span className="relative z-10">{t.nameCn}</span>
+                {tItem.logo && (
+                  <img
+                    src={tItem.logo}
+                    alt={tItem.label}
+                    className="relative z-10 h-4 w-4 shrink-0 object-contain"
+                  />
+                )}
+                <span className="relative z-10">{tItem.label}</span>
               </button>
             );
           })}
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={() => setOnlyClutch((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold whitespace-nowrap transition sm:gap-1.5 sm:px-3 sm:py-1.5 ${
-              onlyClutch
-                ? 'border-amber-400/60 bg-amber-500/15 text-amber-700 dark:border-amber-400/40 dark:text-amber-300'
-                : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-800/90 dark:text-zinc-300'
-            }`}
-          >
-            <Flame className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-            <span>末节关键时刻</span>
-          </button>
+          {replayCursorSec !== null && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/14 px-2.5 py-1 text-[11px] font-extrabold text-amber-700 tabular-nums dark:text-amber-300">
+              <Radio className="h-3 w-3 animate-pulse text-amber-500" />
+              <span>已出 {visibleShots.length} 球</span>
+            </span>
+          )}
+          {!compact && (
+            <>
+              <button
+                type="button"
+                onClick={() => setOnlyClutch((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold whitespace-nowrap transition sm:gap-1.5 sm:px-3 sm:py-1.5 ${
+                  onlyClutch
+                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-700 dark:border-amber-400/40 dark:text-amber-300'
+                    : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-700 dark:bg-zinc-800/90 dark:text-zinc-300'
+                }`}
+              >
+                <Flame className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                <span>末节关键时刻</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setShowHeatZones((v) => !v)}
-            className={`rounded-full border px-2.5 py-1 text-xs font-bold whitespace-nowrap transition sm:px-3 sm:py-1.5 ${
-              showHeatZones
-                ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-300'
-                : 'border-zinc-200 bg-white text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800/90 dark:text-zinc-400'
-            }`}
-          >
-            热区底色
-          </button>
+              <button
+                type="button"
+                onClick={() => setShowHeatZones((v) => !v)}
+                className={`rounded-full border px-2.5 py-1 text-xs font-bold whitespace-nowrap transition sm:px-3 sm:py-1.5 ${
+                  showHeatZones && side !== 'both'
+                    ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-300'
+                    : 'border-zinc-200 bg-white text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800/90 dark:text-zinc-400'
+                }`}
+              >
+                热区底色
+              </button>
+            </>
+          )}
         </div>
       </div>
 
       {/* Player Filter Strip */}
-      {shooterPills.length > 0 && (
+      {!compact && side !== 'both' && shooterPills.length > 0 && (
         <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
           <button
             type="button"
@@ -220,13 +285,32 @@ export function NbaShotChart({
         {/* Legend + Summary Header */}
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[13px]">
           <div className="flex items-center gap-3.5 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                className="inline-block h-2.5 w-2.5 rounded-full"
-                style={{ backgroundColor: activeTeam.color }}
-              />
-              命中 ({totalMade})
-            </span>
+            {side === 'both' ? (
+              <>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: distinctAwayColor }}
+                  />
+                  {away.nameCn}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: distinctHomeColor }}
+                  />
+                  {home.nameCn}
+                </span>
+              </>
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="inline-block h-2.5 w-2.5 rounded-full"
+                  style={{ backgroundColor: activeTeam.color }}
+                />
+                命中 ({totalMade})
+              </span>
+            )}
             <span className="inline-flex items-center gap-1.5">
               <span className="font-bold leading-none text-zinc-400">×</span>
               不中 ({totalAtt - totalMade})
@@ -238,13 +322,13 @@ export function NbaShotChart({
           </span>
         </div>
 
-        <div className="mx-auto max-w-[460px]">
+        <div className={compact ? 'mx-auto max-w-[340px]' : 'mx-auto max-w-[460px]'}>
           <svg
             viewBox="0 0 500 470"
             className="w-full select-none overflow-visible rounded-xl bg-white shadow-2xs dark:bg-zinc-950/90"
           >
             {/* Optional Zone Heat Tint */}
-            {showHeatZones && (
+            {showHeatZones && side !== 'both' && (
               <g>
                 {/* Beyond 3pt arc */}
                 <path
@@ -367,16 +451,26 @@ export function NbaShotChart({
                   const sx = Math.max(12, Math.min(488, s.x * 10));
                   const sy = Math.max(14, Math.min(458, 52.5 + s.y * 10));
                   const isHovered = activeShotId === s.id;
+                  const isLatest = latestSyncedShot?.id === s.id;
+                  const dotFill =
+                    side === 'both'
+                      ? s.side === 'away'
+                        ? distinctAwayColor
+                        : distinctHomeColor
+                      : activeTeam.color;
                   return (
                     <motion.circle
                       key={s.id}
                       initial={{ scale: 0, opacity: 0 }}
-                      animate={{ scale: isHovered ? 1.35 : 1, opacity: 0.92 }}
+                      animate={{
+                        scale: isHovered || isLatest ? 1.38 : 1,
+                        opacity: 0.94,
+                      }}
                       transition={{ type: 'spring', stiffness: 420, damping: 26 }}
                       cx={sx}
                       cy={sy}
                       r={s.pts === 3 ? 6 : 5.2}
-                      fill={activeTeam.color}
+                      fill={dotFill}
                       className="cursor-pointer stroke-white stroke-[1.5] dark:stroke-zinc-950"
                       onMouseEnter={() => setActiveShotId(s.id)}
                       onMouseLeave={() => setActiveShotId(null)}
@@ -387,6 +481,41 @@ export function NbaShotChart({
                   );
                 })}
             </g>
+
+            {/* Pulsing Halo on Most Recent Replay Shot */}
+            {latestSyncedShot && (
+              <g className="pointer-events-none">
+                {(() => {
+                  const lx = Math.max(12, Math.min(488, latestSyncedShot.x * 10));
+                  const ly = Math.max(14, Math.min(458, 52.5 + latestSyncedShot.y * 10));
+                  const ringColor = latestSyncedShot.made ? '#f59e0b' : '#a1a1aa';
+                  return (
+                    <>
+                      <motion.circle
+                        key={`pulse-${latestSyncedShot.id}`}
+                        cx={lx}
+                        cy={ly}
+                        r={8}
+                        fill="none"
+                        stroke={ringColor}
+                        strokeWidth={2.5}
+                        initial={{ scale: 0.8, opacity: 0.95 }}
+                        animate={{ scale: 2.3, opacity: 0 }}
+                        transition={{ duration: 1.15, repeat: Infinity, ease: 'easeOut' }}
+                      />
+                      <circle
+                        cx={lx}
+                        cy={ly}
+                        r={9.5}
+                        fill="none"
+                        stroke={ringColor}
+                        strokeWidth={2}
+                      />
+                    </>
+                  );
+                })()}
+              </g>
+            )}
           </svg>
         </div>
 
@@ -419,31 +548,33 @@ export function NbaShotChart({
       </div>
 
       {/* 3-Zone Shooting Breakdown Cards */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        {[
-          { label: '内线 / 篮下', stat: paintStat, avgLabel: '均值 ~56%' },
-          { label: '中距离跳投', stat: midStat, avgLabel: '均值 ~42%' },
-          { label: '三分线外', stat: threeStat, avgLabel: '均值 ~36%' },
-        ].map((z) => (
-          <div
-            key={z.label}
-            className="rounded-2xl border border-zinc-200/80 bg-white p-2.5 text-center sm:p-3.5 dark:border-zinc-800 dark:bg-zinc-900"
-          >
-            <div className="text-[11px] font-bold whitespace-nowrap text-zinc-600 sm:text-xs dark:text-zinc-300">
-              {z.label}
+      {!compact && (
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          {[
+            { label: '内线 / 篮下', stat: paintStat, avgLabel: '均值 ~56%' },
+            { label: '中距离跳投', stat: midStat, avgLabel: '均值 ~42%' },
+            { label: '三分线外', stat: threeStat, avgLabel: '均值 ~36%' },
+          ].map((z) => (
+            <div
+              key={z.label}
+              className="rounded-2xl border border-zinc-200/80 bg-white p-2.5 text-center sm:p-3.5 dark:border-zinc-800 dark:bg-zinc-900"
+            >
+              <div className="text-[11px] font-bold whitespace-nowrap text-zinc-600 sm:text-xs dark:text-zinc-300">
+                {z.label}
+              </div>
+              <div className="score-display mt-1 text-lg font-black tabular-nums text-zinc-950 sm:text-xl dark:text-white">
+                {z.stat.pct !== null ? `${z.stat.pct.toFixed(1)}%` : '—'}
+              </div>
+              <div className="mt-0.5 text-[11px] font-semibold whitespace-nowrap tabular-nums text-zinc-600 sm:text-xs dark:text-zinc-300">
+                {z.stat.made}/{z.stat.att} 命中
+              </div>
+              <div className="mt-0.5 text-[11px] whitespace-nowrap text-zinc-400 sm:mt-1 sm:text-xs dark:text-zinc-500">
+                {z.avgLabel}
+              </div>
             </div>
-            <div className="score-display mt-1 text-lg font-black tabular-nums text-zinc-950 sm:text-xl dark:text-white">
-              {z.stat.pct !== null ? `${z.stat.pct.toFixed(1)}%` : '—'}
-            </div>
-            <div className="mt-0.5 text-[11px] font-semibold whitespace-nowrap tabular-nums text-zinc-600 sm:text-xs dark:text-zinc-300">
-              {z.stat.made}/{z.stat.att} 命中
-            </div>
-            <div className="mt-0.5 text-[11px] whitespace-nowrap text-zinc-400 sm:mt-1 sm:text-xs dark:text-zinc-500">
-              {z.avgLabel}
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

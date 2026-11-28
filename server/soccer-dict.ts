@@ -167,7 +167,7 @@ export interface SoccerClubMeta {
 }
 
 // Keyed by ESPN Soccer Team ID for 100% collision-free lookup across all leagues
-const CLUBS_BY_ID: Record<string, SoccerClubMeta> = {
+export const SOCCER_CLUBS_BY_ID: Record<string, SoccerClubMeta> = {
   // === Premier League & English Clubs ===
   '359': { nameCn: '阿森纳', fullNameCn: '阿森纳', color: '#EF0107' },
   '382': { nameCn: '曼城', fullNameCn: '曼彻斯特城', color: '#6CABDD' },
@@ -373,7 +373,7 @@ export function resolveSoccerClubMeta(
   abbr = '',
   rawColor = ''
 ): { abbr: string; nameCn: string; fullNameCn: string; color: string } {
-  const hit = CLUBS_BY_ID[String(id)];
+  const hit = SOCCER_CLUBS_BY_ID[String(id)];
   if (hit) {
     return {
       abbr: (abbr || shortName || hit.nameCn).slice(0, 5).toUpperCase(),
@@ -393,7 +393,7 @@ export function resolveSoccerClubMeta(
   };
 }
 
-const SOCCER_PLAYER_CN: Record<string, string> = {
+export const SOCCER_PLAYER_CN_MAP: Record<string, string> = {
   // Global Superstars & Scorers
   'Erling Haaland': '哈兰德',
   'Kylian Mbappé': '姆巴佩',
@@ -593,7 +593,7 @@ const SOCCER_PLAYER_CN: Record<string, string> = {
 };
 
 const normalizedPlayerCnMap = new Map<string, string>();
-for (const [k, v] of Object.entries(SOCCER_PLAYER_CN)) {
+for (const [k, v] of Object.entries(SOCCER_PLAYER_CN_MAP)) {
   normalizedPlayerCnMap.set(k.toLowerCase().trim(), v);
 }
 
@@ -601,12 +601,12 @@ export function resolveSoccerPlayerCn(displayName?: string, shortName?: string):
   const full = (displayName || '').trim();
   const short = (shortName || '').trim();
   if (full) {
-    const exact = SOCCER_PLAYER_CN[full] || normalizedPlayerCnMap.get(full.toLowerCase());
+    const exact = SOCCER_PLAYER_CN_MAP[full] || normalizedPlayerCnMap.get(full.toLowerCase());
     if (exact) return exact;
   }
   if (short) {
     const exactShort =
-      SOCCER_PLAYER_CN[short] || normalizedPlayerCnMap.get(short.toLowerCase());
+      SOCCER_PLAYER_CN_MAP[short] || normalizedPlayerCnMap.get(short.toLowerCase());
     if (exactShort) return exactShort;
   }
   return short || full || '球员';

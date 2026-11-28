@@ -1,3 +1,5 @@
+import type { GameExcitement } from './nba';
+
 export type LolRegionFilter = 'all' | 'lpl' | 'lck' | 'intl';
 export type LolMatchState = 'unstarted' | 'inProgress' | 'completed';
 
@@ -51,6 +53,7 @@ export interface LolMatchCardData {
   teamB: LolTeamSide;
   isSimulated?: boolean;
   liveRift?: LolLiveRiftOverview;
+  excitement?: GameExcitement;
 }
 
 export interface LolScheduleResponse {
@@ -213,12 +216,73 @@ export interface LolGameNavItem {
   redTeamId: string;
 }
 
+export interface LolPregamePlayerProfile {
+  id?: string;
+  displayName: string;
+  headshot?: string;
+  role: LolRole;
+  roleCn: string;
+  games: number;
+  kda: number;
+  avgKills: number;
+  avgDeaths: number;
+  avgAssists: number;
+  avgGpm: number;
+  avgDamageShare: number;
+  avgKillParticipation: number;
+  avgGoldDiffAt15: number | null;
+  avgRating: number;
+  radarAxes: LolRadarAxes;
+  signatureChampions: LolSignatureChampion[];
+}
+
+export interface LolPregameTeamProfile {
+  id: string;
+  code: string;
+  name: string;
+  logo: string;
+  standingSummary?: string;
+  recordSummary?: string;
+  winRatePct: number;
+  recentForm: ('W' | 'L')[];
+  recentMatches: LolTeamScheduleItem[];
+  avgGameDurationMin: number | null;
+  avgKillsPerGame: number | null;
+  teamRadarAxes: LolRadarAxes;
+  starters: LolPregamePlayerProfile[];
+}
+
+export interface LolPregameH2HItem {
+  id: string;
+  beijingDate: string;
+  leagueName: string;
+  bestOf: number;
+  teamAWins: number;
+  teamBWins: number;
+  winnerCode: string;
+}
+
+export interface LolPregamePreviewData {
+  winPredictor: {
+    teamAPct: number;
+    teamBPct: number;
+  };
+  teamA: LolPregameTeamProfile;
+  teamB: LolPregameTeamProfile;
+  h2h: {
+    teamAWins: number;
+    teamBWins: number;
+    matches: LolPregameH2HItem[];
+  };
+}
+
 export interface LolMatchDetailResponse {
   match: LolMatchCardData;
   gamesNav: LolGameNavItem[];
   activeGameNumber: number;
   activeGame: LolSingleGameSummary | null;
   seriesGames?: LolSingleGameSummary[];
+  pregame?: LolPregamePreviewData;
   fetchedAt: string;
 }
 

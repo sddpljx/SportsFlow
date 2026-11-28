@@ -21,11 +21,13 @@ import {
 } from './adapters/riot-lol';
 import {
   getSoccerMatchDetail,
+  getSoccerPlayerProfile,
   getSoccerScoreboardByBeijingDate,
   getSoccerStandings,
   getSoccerTeamHub,
   getSoccerUpcoming,
 } from './adapters/espn-soccer';
+import { getCrossSportPulse, getSearchDirectory } from './search-directory';
 import { authApp } from './auth';
 import { apiCache } from './cache';
 import { streamHub } from './stream-hub';
@@ -443,6 +445,105 @@ app.get('/api/soccer/team/:id', async (c) => {
   } catch (err: any) {
     return c.json({ error: err?.message || 'Failed to load football club hub' }, 502);
   }
+});
+
+app.get('/api/soccer/player/:id', async (c) => {
+  const id = c.req.param('id');
+  try {
+    const profile = await getSoccerPlayerProfile(id);
+    return c.json(profile);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load football player profile' }, 502);
+  }
+});
+
+// ============================================================
+// Global Search Directory & Cross-Sport Pulse (My Feed + Clutch Alerts)
+// ============================================================
+app.get('/api/search/directory', async (c) => {
+  try {
+    const dir = await getSearchDirectory();
+    return c.json(dir);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to build search directory' }, 502);
+  }
+});
+
+app.get('/api/pulse', async (c) => {
+  const simulate = c.req.query('simulate') === '1';
+  try {
+    const pulse = await getCrossSportPulse(simulate);
+    return c.json(pulse);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load cross-sport pulse' }, 502);
+  }
+});
+
+app.get('/api/pulse/stream', (c) => {
+  const simulate = c.req.query('simulate') === '1';
+  const modeTag = simulate ? 'sim' : 'real';
+
+  return streamSSE(c, async (stream) => {
+    let closed = false;
+    let writeQueue = Promise.resolve();
+
+    const enqueueSSE = (msg: { event: string; id?: string; data: string }) => {
+      if (closed) return;
+      writeQueue = writeQueue
+        .then(async () => {
+          if (!closed) {
+            await stream.writeSSE(msg);
+          }
+        })
+        .catch(() => {
+          closed = true;
+        });
+    };
+
+    const unsub = streamHub.subscribe(
+      {
+        key: `global:pulse:${modeTag}`,
+        eventName: 'crossSportPulse',
+        fetcher: () => getCrossSportPulse(simulate),
+        resolveIntervalMs: (p) => {
+          if (simulate) return 2600;
+          const totalLive =
+            p.nba.liveGames.length +
+            p.soccer.liveMatches.length +
+            p.lol.liveMatches.length;
+          return totalLive > 0 ? 10_000 : 45_000;
+        },
+      },
+      (event, payloadJson, seq) => {
+        enqueueSSE({ event, id: String(seq), data: payloadJson });
+      },
+      (errMessage) => {
+        enqueueSSE({
+          event: 'streamError',
+          data: JSON.stringify({ message: errMessage }),
+        });
+      }
+    );
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      unsub();
+    };
+
+    stream.onAbort(cleanup);
+
+    try {
+      while (!closed) {
+        await stream.sleep(15_000);
+        if (!closed) {
+          enqueueSSE({ event: 'ping', data: 'ok' });
+        }
+      }
+    } finally {
+      cleanup();
+    }
+  });
 });
 
 app.get('/api/soccer/stream', (c) => {

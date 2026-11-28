@@ -7,6 +7,7 @@ import {
   History,
   Moon,
   RefreshCw,
+  Search,
   Star,
   Sun,
   Trophy,
@@ -33,8 +34,10 @@ import type {
   SoccerLeagueFilter,
   SoccerLeagueKey,
   SoccerMatchDetailResponse,
+  SoccerPlayerSeed,
   SoccerTeamHubSeed,
 } from './types/soccer';
+import type { SearchDirectoryItem } from './types/search';
 import {
   addDays,
   getBeijingToday,
@@ -56,7 +59,15 @@ import {
   useSoccerTimelineHistory,
 } from './hooks/useSoccerData';
 import { useUserFavorites } from './hooks/useUserFavorites';
+import {
+  type ClutchAlertItem,
+  computeClutchAlerts,
+  useCrossSportPulse,
+} from './hooks/useGlobalPulseAndSearch';
 import { AuthModal } from './components/AuthModal';
+import { ClutchAlertBanner } from './components/ClutchAlertBanner';
+import { CommandSearchModal } from './components/CommandSearchModal';
+import { MyFavoritesFeedView } from './components/MyFavoritesFeedView';
 import { DateStrip, formatBeijingDateMeta } from './components/DateStrip';
 import { GameCard } from './components/GameCard';
 import { GameDetailSheet, type DetailTab } from './components/GameDetailSheet';
@@ -76,8 +87,9 @@ import { SoccerMatchCard } from './components/SoccerMatchCard';
 import { SoccerDetailSheet } from './components/SoccerDetailSheet';
 import { SoccerStandingsView } from './components/SoccerStandingsView';
 import { SoccerTeamSheet } from './components/SoccerTeamSheet';
+import { SoccerPlayerSheet } from './components/SoccerPlayerSheet';
 
-type SportMode = 'nba' | 'soccer' | 'lol';
+type SportMode = 'feed' | 'nba' | 'soccer' | 'lol';
 type LolStatusFilter = 'all' | 'upcoming' | 'completed';
 
 const VALID_SOCCER_LEAGUES = new Set<SoccerLeagueKey>([
@@ -126,7 +138,9 @@ function parseInitialUrl(): InitialUrlState {
   const matchParam = sp.get('match');
   const clubParam = sp.get('club');
   const sport: SportMode =
-    rawSport === 'soccer' || (!rawSport && clubParam)
+    rawSport === 'feed'
+      ? 'feed'
+      : rawSport === 'soccer' || (!rawSport && clubParam)
       ? 'soccer'
       : rawSport === 'lol' || (!rawSport && matchParam)
       ? 'lol'
@@ -307,6 +321,7 @@ export function App() {
     }
   });
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [copiedShare, setCopiedShare] = useState<boolean>(false);
 
   useEffect(() => {
@@ -378,6 +393,8 @@ export function App() {
     useState<SoccerTeamHubSeed | null>(() =>
       initUrl.soccerClubId ? { id: initUrl.soccerClubId } : null
     );
+  const [inspectedSoccerPlayer, setInspectedSoccerPlayer] =
+    useState<SoccerPlayerSeed | null>(null);
 
   const handleSelectSoccerLeague = useCallback((lg: SoccerLeagueFilter) => {
     setSoccerLeague(lg);
@@ -454,9 +471,44 @@ export function App() {
   );
 
   const activeFavCount = useMemo(
-    () => favorites.filter((f) => f.sport === sport).length,
+    () =>
+      sport === 'feed'
+        ? favorites.length
+        : favorites.filter((f) => f.sport === sport).length,
     [favorites, sport]
   );
+
+  // Global Cross-Sport Pulse (powers My Feed & Dynamic Clutch Alerts across all tabs!)
+  const {
+    data: globalPulse,
+    loading: globalPulseLoading,
+    lastPulseAt: globalPulseAt,
+    manualRefresh: refreshGlobalPulse,
+  } = useCrossSportPulse(true, simulate);
+
+  const clutchAlerts = useMemo(
+    () =>
+      computeClutchAlerts({
+        pulse: globalPulse,
+        noSpoiler,
+        isFavNba: isFavoriteNba,
+        isFavSoccer: isFavoriteSoccer,
+        isFavLol: isFavoriteLol,
+      }),
+    [globalPulse, noSpoiler, isFavoriteNba, isFavoriteSoccer, isFavoriteLol]
+  );
+
+  // Global ⌘K / Ctrl+K Shortcut for Instant Search
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
 
   useEffect(() => {
     if (activeFavCount === 0 && onlyFavorites) {
@@ -472,7 +524,7 @@ export function App() {
     setDetail: setNbaDetail,
     loading: nbaDetailLoading,
     error: nbaDetailError,
-  } = useGameDetail(sport === 'nba' ? selectedNbaGame?.id ?? null : null, simulate);
+  } = useGameDetail(selectedNbaGame?.id ?? null, simulate);
 
   useEffect(() => {
     if (nbaDetail?.game && selectedNbaGame?.id === nbaDetail.game.id) {
@@ -509,11 +561,14 @@ export function App() {
         ...(nbaBoard?.games ?? []),
         ...(nbaUpcoming?.liveGames ?? []),
         ...(nbaUpcoming?.upcomingGroups.flatMap((g) => g.games) ?? []),
+        ...(globalPulse?.nba.liveGames ?? []),
+        ...(globalPulse?.nba.upcomingGames ?? []),
+        ...(globalPulse?.nba.recentCompletedGames ?? []),
       ].find((g) => g.id === gameId);
       setInspectedNbaTeam(null);
       openNbaGameDetail(known ?? makePlaceholderNbaGame(gameId));
     },
-    [nbaBoard, nbaUpcoming, openNbaGameDetail]
+    [nbaBoard, nbaUpcoming, globalPulse, openNbaGameDetail]
   );
 
   const timelineScrollSnapRef = useRef<{
@@ -588,10 +643,7 @@ export function App() {
     setDetail: setSoccerDetail,
     loading: soccerDetailLoading,
     error: soccerDetailError,
-  } = useSoccerMatchDetail(
-    sport === 'soccer' ? selectedSoccerMatch?.id ?? null : null,
-    simulate
-  );
+  } = useSoccerMatchDetail(selectedSoccerMatch?.id ?? null, simulate);
 
   useEffect(() => {
     if (soccerDetail?.match && selectedSoccerMatch?.id === soccerDetail.match.id) {
@@ -659,11 +711,15 @@ export function App() {
         ...(soccerUpcoming?.liveMatches ?? []),
         ...(soccerUpcoming?.upcomingGroups.flatMap((g) => g.matches) ?? []),
         ...(soccerUpcoming?.recentCompletedMatches ?? []),
+        ...(globalPulse?.soccer.liveMatches ?? []),
+        ...(globalPulse?.soccer.upcomingMatches ?? []),
+        ...(globalPulse?.soccer.recentCompletedMatches ?? []),
       ].find((m) => m.id === matchId);
       setInspectedSoccerClub(null);
+      setInspectedSoccerPlayer(null);
       setSelectedSoccerMatch(known ?? makePlaceholderSoccerMatch(matchId));
     },
-    [soccerBoard, soccerUpcoming]
+    [soccerBoard, soccerUpcoming, globalPulse]
   );
 
   const {
@@ -684,7 +740,7 @@ export function App() {
     loading: lolDetailLoading,
     error: lolDetailError,
   } = useLolMatchDetail(
-    sport === 'lol' ? selectedLolMatch?.id ?? null : null,
+    selectedLolMatch?.id ?? null,
     selectedLolGameNum,
     simulate
   );
@@ -726,12 +782,93 @@ export function App() {
 
   const openLolMatchById = useCallback(
     (matchId: string, explicitGameNum?: number) => {
-      const known = (lolSched?.matches ?? []).find((m) => m.id === matchId);
+      const known = [
+        ...(lolSched?.matches ?? []),
+        ...(globalPulse?.lol.liveMatches ?? []),
+        ...(globalPulse?.lol.upcomingMatches ?? []),
+        ...(globalPulse?.lol.recentCompletedMatches ?? []),
+      ].find((m) => m.id === matchId);
       setInspectedLolPlayer(null);
       setInspectedLolTeam(null);
       openLolMatchDetail(known ?? makePlaceholderLolMatch(matchId), explicitGameNum);
     },
-    [lolSched, openLolMatchDetail]
+    [lolSched, globalPulse, openLolMatchDetail]
+  );
+
+  const handleTriggerClutchAlert = useCallback(
+    (alert: ClutchAlertItem) => {
+      if (alert.nbaGame) {
+        openNbaGameDetail(alert.nbaGame, 'live');
+      } else if (alert.soccerMatch) {
+        setSelectedSoccerMatch(alert.soccerMatch);
+      } else if (alert.lolMatch) {
+        openLolMatchDetail(alert.lolMatch);
+      }
+    },
+    [openNbaGameDetail, openLolMatchDetail]
+  );
+
+  const handleSelectSearchEntity = useCallback((item: SearchDirectoryItem) => {
+    if (item.kind === 'nba_team') {
+      setInspectedNbaTeam({
+        abbr: item.id,
+        nameCn: item.titleCn,
+        logo: item.logo,
+        color: item.color,
+      });
+    } else if (item.kind === 'nba_player') {
+      setInspectedNbaPlayer({
+        id: item.id,
+        nameCn: item.titleCn,
+        headshot: item.logo,
+        jersey: item.jersey,
+        position: item.positionCn,
+        teamAbbr: item.teamKey,
+        teamNameCn: item.teamNameCn,
+        teamColor: item.color,
+      });
+    } else if (item.kind === 'soccer_club') {
+      setInspectedSoccerClub({
+        id: item.id,
+        nameCn: item.titleCn,
+        logo: item.logo,
+        color: item.color,
+      });
+    } else if (item.kind === 'soccer_player') {
+      setInspectedSoccerPlayer({
+        id: item.id,
+        nameCn: item.titleCn,
+        headshot: item.logo,
+        jersey: item.jersey,
+        teamId: item.teamKey,
+        teamNameCn: item.teamNameCn,
+        teamColor: item.color,
+      });
+    } else if (item.kind === 'lol_team') {
+      setInspectedLolTeam({
+        code: item.id,
+        name: item.teamNameCn || item.id,
+        logo: item.logo,
+      });
+    } else if (item.kind === 'lol_player') {
+      setInspectedLolPlayer({
+        displayName: item.id,
+        teamCode: item.teamKey || '',
+        teamName: item.teamNameCn,
+        role: item.role as any,
+        roleCn: item.positionCn,
+        headshot: item.logo,
+      });
+    }
+  }, []);
+
+  const handleSelectSearchMatch = useCallback(
+    (targetSport: 'nba' | 'soccer' | 'lol', matchId: string) => {
+      if (targetSport === 'nba') openNbaGameById(matchId);
+      else if (targetSport === 'soccer') openSoccerMatchById(matchId);
+      else openLolMatchById(matchId);
+    },
+    [openNbaGameById, openSoccerMatchById, openLolMatchById]
   );
 
   const {
@@ -750,9 +887,13 @@ export function App() {
 
     if (currentSp.get('debug') === '1') nextSp.set('debug', '1');
     if (sport !== 'nba') nextSp.set('sport', sport);
-    if (view !== 'scores') nextSp.set('view', view);
+    if (sport !== 'feed' && view !== 'scores') nextSp.set('view', view);
 
-    if (sport === 'nba') {
+    if (sport === 'feed') {
+      if (selectedNbaGame?.id) nextSp.set('game', selectedNbaGame.id);
+      else if (selectedSoccerMatch?.id) nextSp.set('game', selectedSoccerMatch.id);
+      else if (selectedLolMatch?.id) nextSp.set('match', selectedLolMatch.id);
+    } else if (sport === 'nba') {
       if (selectedDate) nextSp.set('date', selectedDate);
       if (selectedNbaGame?.id) nextSp.set('game', selectedNbaGame.id);
       else if (inspectedNbaTeam?.abbr) nextSp.set('team', inspectedNbaTeam.abbr);
@@ -977,7 +1118,16 @@ export function App() {
         : favFiltered;
 
     const sortFavFirst = (arr: LolMatchCardData[]) =>
-      [...arr].sort((a, b) => (isMatchFav(a) ? 0 : 1) - (isMatchFav(b) ? 0 : 1));
+      [...arr].sort((a, b) => {
+        const aFav = isMatchFav(a) ? 0 : 1;
+        const bFav = isMatchFav(b) ? 0 : 1;
+        if (aFav !== bFav) return aFav - bFav;
+        if (noSpoiler && a.state === 'completed' && b.state === 'completed') {
+          const exDiff = (b.excitement?.score ?? 0) - (a.excitement?.score ?? 0);
+          if (exDiff !== 0) return exDiff;
+        }
+        return 0;
+      });
 
     const liveList = sortFavFirst(matches.filter((m) => m.state === 'inProgress'));
     const rest = matches.filter((m) => m.state !== 'inProgress');
@@ -1002,7 +1152,7 @@ export function App() {
     }
 
     return { liveList, dateGroups, totalShown: matches.length };
-  }, [rawLolMatches, onlyFavorites, lolStatusFilter, isFavoriteLol, todayBeijing]);
+  }, [rawLolMatches, onlyFavorites, lolStatusFilter, noSpoiler, isFavoriteLol, todayBeijing]);
 
   // Desktop Left/Right arrow shortcut for NBA & Soccer dates
   useEffect(() => {
@@ -1014,7 +1164,9 @@ export function App() {
         inspectedNbaPlayer ||
         selectedSoccerMatch ||
         inspectedSoccerClub ||
+        inspectedSoccerPlayer ||
         authModalOpen ||
+        searchOpen ||
         view !== 'scores'
       ) {
         return;
@@ -1042,18 +1194,30 @@ export function App() {
     inspectedNbaPlayer,
     selectedSoccerMatch,
     inspectedSoccerClub,
+    inspectedSoccerPlayer,
     authModalOpen,
+    searchOpen,
     view,
     todayBeijing,
   ]);
 
   const lastPulseAt =
-    sport === 'nba' ? nbaPulse : sport === 'soccer' ? soccerPulse : lolPulse;
+    sport === 'feed'
+      ? globalPulseAt
+      : sport === 'nba'
+      ? nbaPulse
+      : sport === 'soccer'
+      ? soccerPulse
+      : lolPulse;
   const isNbaUpcomingMode = sport === 'nba' && selectedDate === null;
   const isSoccerUpcomingMode = sport === 'soccer' && soccerDate === null;
 
   const liveMatchCount =
-    sport === 'nba'
+    sport === 'feed'
+      ? (globalPulse?.nba.liveGames.length ?? 0) +
+        (globalPulse?.soccer.liveMatches.length ?? 0) +
+        (globalPulse?.lol.liveMatches.length ?? 0)
+      : sport === 'nba'
       ? selectedDate === null
         ? nbaUpcoming?.liveCount ?? 0
         : nbaBoard?.liveCount ?? 0
@@ -1064,7 +1228,9 @@ export function App() {
       : lolSched?.liveCount ?? 0;
 
   const totalMatchCount =
-    sport === 'nba'
+    sport === 'feed'
+      ? favorites.length
+      : sport === 'nba'
       ? selectedDate === null
         ? nbaUpcomingGrouped.totalShown
         : rawNbaGames.length
@@ -1182,9 +1348,13 @@ export function App() {
             <div className="inline-flex shrink-0 rounded-full bg-zinc-200/75 p-0.5 dark:bg-zinc-800/90">
               {(
                 [
-                  { id: 'nba', label: 'NBA' },
-                  { id: 'soccer', label: '足球' },
-                  { id: 'lol', label: 'LOL' },
+                  {
+                    id: 'feed' as const,
+                    label: favorites.length > 0 ? `★ 关注` : '关注',
+                  },
+                  { id: 'nba' as const, label: 'NBA' },
+                  { id: 'soccer' as const, label: '足球' },
+                  { id: 'lol' as const, label: 'LOL' },
                 ] as const
               ).map((item) => {
                 const active = sport === item.id;
@@ -1192,7 +1362,10 @@ export function App() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setSport(item.id)}
+                    onClick={() => {
+                      setSport(item.id);
+                      if (item.id === 'feed') setView('scores');
+                    }}
                     className={`relative rounded-full px-2.5 py-1 text-xs font-extrabold whitespace-nowrap transition-colors sm:px-3.5 sm:text-[13px] ${
                       active
                         ? 'text-white dark:text-zinc-950'
@@ -1213,39 +1386,56 @@ export function App() {
             </div>
           </div>
 
-          {/* Right Controls: View Tabs + Global No-Spoiler + Account + Theme */}
+          {/* Right Controls: Search + View Tabs + Global No-Spoiler + Account + Theme */}
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            <div className="inline-flex shrink-0 rounded-xl bg-zinc-200/70 p-0.5 dark:bg-zinc-800/90">
-              {[
-                { id: 'scores' as const, label: '赛程', icon: CalendarDays },
-                { id: 'standings' as const, label: '榜单', icon: Trophy },
-              ].map((item) => {
-                const Icon = item.icon;
-                const active = view === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setView(item.id)}
-                    className={`relative flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors sm:px-3.5 sm:py-1.5 sm:text-[13px] ${
-                      active
-                        ? 'text-zinc-900 dark:text-white'
-                        : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
-                    }`}
-                  >
-                    {active && (
-                      <motion.div
-                        layoutId="top-view-pill"
-                        transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-                        className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
-                      />
-                    )}
-                    <Icon className="relative z-10 hidden h-4 w-4 sm:block" />
-                    <span className="relative z-10">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {/* Global ⌘K Search Trigger */}
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="全局搜索球队与球员 (⌘K)"
+              title="全局搜索三栖球队、俱乐部与球星选手 (⌘K)"
+              className="flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-white text-xs font-bold text-zinc-600 transition hover:border-zinc-300 hover:text-zinc-900 active:scale-95 sm:h-auto sm:w-auto sm:px-3 sm:py-1.5 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-white"
+            >
+              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+              <span className="hidden lg:inline">搜索</span>
+              <kbd className="hidden rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-400 xl:inline dark:bg-zinc-800">
+                ⌘K
+              </kbd>
+            </button>
+
+            {sport !== 'feed' && (
+              <div className="inline-flex shrink-0 rounded-xl bg-zinc-200/70 p-0.5 dark:bg-zinc-800/90">
+                {[
+                  { id: 'scores' as const, label: '赛程', icon: CalendarDays },
+                  { id: 'standings' as const, label: '榜单', icon: Trophy },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const active = view === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setView(item.id)}
+                      className={`relative flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors sm:px-3.5 sm:py-1.5 sm:text-[13px] ${
+                        active
+                          ? 'text-zinc-900 dark:text-white'
+                          : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
+                      }`}
+                    >
+                      {active && (
+                        <motion.div
+                          layoutId="top-view-pill"
+                          transition={{ type: 'spring', stiffness: 520, damping: 36 }}
+                          className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
+                        />
+                      )}
+                      <Icon className="relative z-10 hidden h-4 w-4 sm:block" />
+                      <span className="relative z-10">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Global Anti-Spoiler Toggle (covers NBA, Football & LOL!) */}
             <button
@@ -1339,7 +1529,7 @@ export function App() {
         </div>
 
         {/* Sub-Strip: DateStrip for NBA, LeagueStrip+DateStrip for Football, RegionStrip for LOL */}
-        {view === 'scores' && (
+        {view === 'scores' && sport !== 'feed' && (
           <div className="mx-auto max-w-6xl border-t border-zinc-200/50 px-2.5 sm:px-6 dark:border-zinc-800/60">
             {sport === 'nba' ? (
               <DateStrip
@@ -1371,9 +1561,38 @@ export function App() {
         )}
       </header>
 
+      {/* Dynamic Cross-Sport Clutch / Late-Drama / Decider Alert Capsule (#1) */}
+      <ClutchAlertBanner
+        alerts={clutchAlerts}
+        onTriggerAlert={handleTriggerClutchAlert}
+      />
+
       {/* Main Content */}
       <main className="mx-auto max-w-6xl px-3.5 py-4 sm:px-6 sm:py-7">
-        {view === 'scores' ? (
+        {sport === 'feed' ? (
+          <MyFavoritesFeedView
+            todayBeijing={todayBeijing}
+            pulse={globalPulse}
+            loading={globalPulseLoading}
+            favorites={favorites}
+            noSpoiler={noSpoiler}
+            isFavoriteNba={isFavoriteNba}
+            isFavoriteSoccer={isFavoriteSoccer}
+            isFavoriteLol={isFavoriteLol}
+            onToggleFavorite={toggleFavorite}
+            onOpenSearch={() => setSearchOpen(true)}
+            onSelectNbaGame={(chosen) => openNbaGameDetail(chosen)}
+            onOpenNbaReplay={(chosen) =>
+              openNbaGameDetail(chosen, 'live', chosen.state === 'post')
+            }
+            onInspectNbaPlayer={setInspectedNbaPlayer}
+            onInspectNbaTeam={setInspectedNbaTeam}
+            onSelectSoccerMatch={setSelectedSoccerMatch}
+            onInspectSoccerClub={setInspectedSoccerClub}
+            onSelectLolMatch={(chosen) => openLolMatchDetail(chosen)}
+            onInspectLolTeam={setInspectedLolTeam}
+          />
+        ) : view === 'scores' ? (
           <div className="space-y-4 sm:space-y-5">
             {/* Clean Match Summary + Status / Favorites Filter Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 sm:text-[13px] dark:text-zinc-400">
@@ -2137,6 +2356,7 @@ export function App() {
             isFavoriteTeam={isFavoriteSoccer}
             onToggleFavorite={toggleFavorite}
             onInspectTeam={setInspectedSoccerClub}
+            onInspectPlayer={setInspectedSoccerPlayer}
           />
         ) : (
           <LolStandingsView
@@ -2160,7 +2380,7 @@ export function App() {
           <span className="text-zinc-300 dark:text-zinc-700">/</span>
           <span>©️Galaxy_Ron</span>
           <span className="rounded-full border border-zinc-200/80 bg-zinc-100/80 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-            v1.9.0
+            v2.0.0
           </span>
         </div>
       </footer>
@@ -2211,6 +2431,7 @@ export function App() {
         noSpoiler={noSpoiler}
         onClose={() => setSelectedSoccerMatch(null)}
         onInspectTeam={setInspectedSoccerClub}
+        onInspectPlayer={setInspectedSoccerPlayer}
         onShareLink={copyShareLink}
         copiedShare={copiedShare}
       />
@@ -2223,9 +2444,19 @@ export function App() {
         onToggleFavorite={toggleFavorite}
         onSelectMatchId={openSoccerMatchById}
         onSwitchTeam={setInspectedSoccerClub}
+        onInspectPlayer={setInspectedSoccerPlayer}
         onShareLink={copyShareLink}
         copiedShare={copiedShare}
         onClose={() => setInspectedSoccerClub(null)}
+      />
+
+      {/* Football Player Multi-Competition Profile & Form Sheet (z-[60]) */}
+      <SoccerPlayerSheet
+        seed={inspectedSoccerPlayer}
+        noSpoiler={noSpoiler}
+        onInspectTeam={setInspectedSoccerClub}
+        onSelectMatchId={openSoccerMatchById}
+        onClose={() => setInspectedSoccerPlayer(null)}
       />
 
       {/* LOL 5v5 Lane, Hexagon Radar, Fearless BP & Gold Detail Sheet */}
@@ -2237,6 +2468,7 @@ export function App() {
         noSpoiler={noSpoiler}
         selectedGameNum={selectedLolGameNum}
         onSelectGameNum={(num) => setSelectedLolGameNum(num)}
+        onSelectMatchId={(id) => openLolMatchById(id)}
         onInspectTeam={setInspectedLolTeam}
         onInspectPlayer={setInspectedLolPlayer}
         onShareLink={copyShareLink}
@@ -2266,6 +2498,18 @@ export function App() {
         seed={inspectedLolPlayer}
         onSelectMatchGame={(matchId, gameNum) => openLolMatchById(matchId, gameNum)}
         onClose={() => setInspectedLolPlayer(null)}
+      />
+
+      {/* Global ⌘K Command Search Modal */}
+      <CommandSearchModal
+        open={searchOpen}
+        pulse={globalPulse}
+        noSpoiler={noSpoiler}
+        isFavorite={isFavorite}
+        onToggleFavorite={toggleFavorite}
+        onSelectEntity={handleSelectSearchEntity}
+        onSelectMatch={handleSelectSearchMatch}
+        onClose={() => setSearchOpen(false)}
       />
 
       {/* Account Auth & Favorite Teams Modal */}

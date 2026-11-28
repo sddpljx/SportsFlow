@@ -144,12 +144,16 @@ function WinProbChart({
   homeName,
   awayColor,
   homeColor,
+  replayRatio = null,
+  maskFuture = false,
 }: {
   points: WinProbPoint[];
   awayName: string;
   homeName: string;
   awayColor: string;
   homeColor: string;
+  replayRatio?: number | null;
+  maskFuture?: boolean;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -166,8 +170,17 @@ function WinProbChart({
   const height = 148;
   const padY = 14;
 
-  const coords = points.map((pt, idx) => {
-    const x = (idx / (points.length - 1)) * width;
+  const cutoffIdx =
+    replayRatio !== null && replayRatio !== undefined
+      ? Math.max(1, Math.min(points.length - 1, Math.round(replayRatio * (points.length - 1))))
+      : null;
+
+  const effectivePoints =
+    maskFuture && cutoffIdx !== null ? points.slice(0, cutoffIdx + 1) : points;
+
+  const coords = effectivePoints.map((pt, idx) => {
+    const denom = maskFuture ? Math.max(1, points.length - 1) : Math.max(1, effectivePoints.length - 1);
+    const x = (idx / denom) * width;
     const y = padY + ((100 - pt.homePct) / 100) * (height - padY * 2);
     return { x, y, homePct: pt.homePct };
   });
@@ -176,8 +189,15 @@ function WinProbChart({
     .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
     .join(' ');
 
+  const cursorIdx =
+    cutoffIdx !== null ? Math.min(coords.length - 1, cutoffIdx) : null;
+
   const activePoint =
-    hoverIdx !== null && coords[hoverIdx] ? coords[hoverIdx] : coords[coords.length - 1];
+    hoverIdx !== null && coords[hoverIdx]
+      ? coords[hoverIdx]
+      : cursorIdx !== null && coords[cursorIdx]
+      ? coords[cursorIdx]
+      : coords[coords.length - 1];
   const homeAdv = activePoint.homePct >= 50;
 
   return (
@@ -230,6 +250,18 @@ function WinProbChart({
             animate={{ pathLength: 1, opacity: 1 }}
             transition={{ duration: 0.65, ease: 'easeOut' }}
           />
+
+          {cursorIdx !== null && coords[cursorIdx] && (
+            <line
+              x1={coords[cursorIdx].x}
+              y1={0}
+              x2={coords[cursorIdx].x}
+              y2={height}
+              stroke="#f59e0b"
+              strokeWidth={1.8}
+              strokeDasharray="3 2"
+            />
+          )}
 
           {hoverIdx !== null && (
             <line
@@ -720,9 +752,10 @@ export function GameDetailSheet({
     side: 'away' | 'home';
   } | null>(null);
   const [replaySnap, setReplaySnap] = useState<ReplayScoreSnapshot | null>(null);
+  const [syncChartsWithReplay, setSyncChartsWithReplay] = useState<boolean>(true);
 
   const game = detail?.game ?? seedGame;
-  const activeReplay = tab === 'live' ? replaySnap : null;
+  const activeReplay = replaySnap;
   const isSpoilerLocked = Boolean(
     noSpoiler &&
       !spoilerRevealed &&
@@ -749,6 +782,7 @@ export function GameDetailSheet({
       setFlowMode('lead');
       setRadarFocus(null);
       setReplaySnap(null);
+      setSyncChartsWithReplay(true);
     }
   }, [seedGame?.id, seedGame?.state === 'pre', noSpoiler, initialTab, openNonce]);
 
@@ -1419,6 +1453,12 @@ export function GameDetailSheet({
                   <NbaPlayByPlayView
                     plays={detail.plays ?? []}
                     game={game}
+                    shots={detail.shots}
+                    leadFlow={detail.leadFlow}
+                    flowSummary={detail.flowSummary}
+                    awayPlayers={detail.boxscore.away.players}
+                    homePlayers={detail.boxscore.home.players}
+                    initialReplayIndex={replaySnap?.replayIndex ?? null}
                     autoStartReplay={(autoStartReplay || isSpoilerLocked) && game.state === 'post'}
                     spoilerLocked={isSpoilerLocked}
                     onUnlockSpoiler={() => setSpoilerRevealed(true)}
@@ -1426,6 +1466,318 @@ export function GameDetailSheet({
                     onReplaySnapshotChange={setReplaySnap}
                     onInspectPlayer={onInspectPlayer}
                   />
+                ) : tab === 'shots' ? (
+                  <div className="space-y-3">
+                    {(isSpoilerLocked || replaySnap !== null) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-amber-500/[0.06] px-3.5 py-2 text-xs dark:border-amber-400/25 dark:bg-amber-400/[0.08]">
+                        <div className="flex items-center gap-2 font-bold text-amber-800 dark:text-amber-200">
+                          <Radio className="h-3.5 w-3.5 animate-pulse text-amber-500" />
+                          <span>
+                            {isSpoilerLocked || syncChartsWithReplay
+                              ? `已同步过滤至回放节点：${
+                                  replaySnap
+                                    ? `${
+                                        replaySnap.period <= 4
+                                          ? `Q${replaySnap.period}`
+                                          : `OT${replaySnap.period - 4}`
+                                      } ${replaySnap.clock}（比分 ${replaySnap.awayScore}-${replaySnap.homeScore}）`
+                                    : 'Q1 12:00 开球起点'
+                                }`
+                              : '当前显示全场终场全部投篮落点'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setTab('live')}
+                            className="rounded-full bg-zinc-900 px-3 py-1 font-bold text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
+                          >
+                            返回实况回放
+                          </button>
+                          {!isSpoilerLocked && replaySnap !== null && (
+                            <button
+                              type="button"
+                              onClick={() => setSyncChartsWithReplay((v) => !v)}
+                              className="rounded-full border border-zinc-300/80 bg-white px-3 py-1 font-semibold text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                            >
+                              {syncChartsWithReplay ? '看终场全场' : '恢复游标同步'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    <NbaShotChart
+                      shots={detail.shots}
+                      away={game.away}
+                      home={game.home}
+                      awayPlayers={detail.boxscore.away.players}
+                      homePlayers={detail.boxscore.home.players}
+                      replayCursorSec={
+                        isSpoilerLocked
+                          ? replaySnap?.sec ?? 0
+                          : syncChartsWithReplay && replaySnap
+                          ? replaySnap.sec
+                          : null
+                      }
+                    />
+                  </div>
+                ) : tab === 'team' ? (
+                  <div className="space-y-5">
+                    {(isSpoilerLocked || replaySnap !== null) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-amber-500/[0.06] px-3.5 py-2 text-xs dark:border-amber-400/25 dark:bg-amber-400/[0.08]">
+                        <div className="flex items-center gap-2 font-bold text-amber-800 dark:text-amber-200">
+                          <Radio className="h-3.5 w-3.5 animate-pulse text-amber-500" />
+                          <span>
+                            {isSpoilerLocked
+                              ? '防剧透演进模式：仅展示截至当前回放节点的分差与胜率曲线'
+                              : syncChartsWithReplay
+                              ? `分差与胜率游标已同步至 ${
+                                  replaySnap && replaySnap.period <= 4
+                                    ? `Q${replaySnap.period}`
+                                    : `OT${(replaySnap?.period ?? 5) - 4}`
+                                } ${replaySnap?.clock ?? ''}`
+                              : '当前显示全场终场走势'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setTab('live')}
+                            className="rounded-full bg-zinc-900 px-3 py-1 font-bold text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
+                          >
+                            返回实况回放
+                          </button>
+                          {!isSpoilerLocked && replaySnap !== null && (
+                            <button
+                              type="button"
+                              onClick={() => setSyncChartsWithReplay((v) => !v)}
+                              className="rounded-full border border-zinc-300/80 bg-white px-3 py-1 font-semibold text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                            >
+                              {syncChartsWithReplay ? '看终场全场' : '恢复游标同步'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Flow Switcher: Lead Flow vs Win Probability */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-end">
+                        <div className="inline-flex rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
+                          {[
+                            { id: 'lead' as const, label: '分差流向 & 攻击波' },
+                            { id: 'winprob' as const, label: '实时胜率曲线' },
+                          ].map((m) => {
+                            const active = flowMode === m.id;
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => setFlowMode(m.id)}
+                                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                                  active
+                                    ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-700 dark:text-white'
+                                    : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {flowMode === 'lead' ? (
+                        <NbaLeadFlowChart
+                          points={detail.leadFlow}
+                          summary={detail.flowSummary}
+                          away={game.away}
+                          home={game.home}
+                          replayCursorSec={
+                            isSpoilerLocked
+                              ? replaySnap?.sec ?? 0
+                              : syncChartsWithReplay && replaySnap
+                              ? replaySnap.sec
+                              : null
+                          }
+                          maskFuture={isSpoilerLocked}
+                        />
+                      ) : (
+                        <WinProbChart
+                          points={detail.winProbSeries}
+                          awayName={game.away.nameCn}
+                          homeName={game.home.nameCn}
+                          awayColor={game.away.color}
+                          homeColor={game.home.color}
+                          replayRatio={
+                            isSpoilerLocked
+                              ? Math.min(1, (replaySnap?.sec ?? 0) / 2880)
+                              : syncChartsWithReplay && replaySnap
+                              ? Math.min(1, replaySnap.sec / Math.max(2880, replaySnap.sec))
+                              : null
+                          }
+                          maskFuture={isSpoilerLocked}
+                        />
+                      )}
+                    </div>
+
+                    {/* Hide full-game unit/team totals when spoilerLocked so final score never leaks */}
+                    {!isSpoilerLocked &&
+                      unitBreakdown &&
+                      unitBreakdown.away.starterPts + unitBreakdown.home.starterPts > 0 && (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          {(
+                            [
+                              {
+                                team: game.away,
+                                split: unitBreakdown.away,
+                              },
+                              {
+                                team: game.home,
+                                split: unitBreakdown.home,
+                              },
+                            ] as const
+                          ).map(({ team, split }) => {
+                            const total = Math.max(1, split.starterPts + split.benchPts);
+                            const stPct = Math.round((split.starterPts / total) * 100);
+                            return (
+                              <div
+                                key={team.id}
+                                className="rounded-2xl border border-zinc-200/80 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
+                              >
+                                <div className="flex items-center justify-between text-[13px] font-bold">
+                                  <div className="flex items-center gap-2">
+                                    <img
+                                      src={team.logo}
+                                      alt={team.nameCn}
+                                      className="h-5 w-5 object-contain"
+                                    />
+                                    <span className="text-zinc-900 dark:text-zinc-100">
+                                      {team.nameCn} 火力构成
+                                    </span>
+                                  </div>
+                                  <span className="text-xs font-semibold text-zinc-500 tabular-nums dark:text-zinc-400">
+                                    首发占比 {stPct}%
+                                  </span>
+                                </div>
+                                <div className="mt-2.5 flex h-2.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                                  <div
+                                    style={{
+                                      width: `${stPct}%`,
+                                      backgroundColor: team.color,
+                                    }}
+                                    className="h-full opacity-90"
+                                  />
+                                  <div
+                                    style={{ width: `${100 - stPct}%` }}
+                                    className="h-full bg-amber-400/85"
+                                  />
+                                </div>
+                                <div className="mt-2.5 flex justify-between text-xs font-semibold tabular-nums text-zinc-600 dark:text-zinc-300">
+                                  <span>首发 {split.starterPts} 分</span>
+                                  <span>替补 {split.benchPts} 分</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                    {!isSpoilerLocked && (
+                      <div className="space-y-3.5 rounded-2xl border border-zinc-200/80 bg-white p-4.5 dark:border-zinc-800 dark:bg-zinc-900">
+                        <div className="flex items-center justify-between gap-2 border-b border-zinc-100 pb-2.5 text-xs font-extrabold text-zinc-700 sm:text-[13px] dark:border-zinc-800 dark:text-zinc-200">
+                          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+                            <img
+                              src={game.away.logo}
+                              alt={game.away.nameCn}
+                              className="h-5 w-5 shrink-0 object-contain"
+                            />
+                            <span className="truncate sm:hidden">{game.away.nameCn}</span>
+                            <span className="hidden truncate sm:inline">{game.away.fullNameCn}</span>
+                          </div>
+                          <span className="shrink-0 text-xs font-bold whitespace-nowrap text-zinc-400">
+                            单项数据对比
+                          </span>
+                          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+                            <span className="truncate sm:hidden">{game.home.nameCn}</span>
+                            <span className="hidden truncate sm:inline">{game.home.fullNameCn}</span>
+                            <img
+                              src={game.home.logo}
+                              alt={game.home.nameCn}
+                              className="h-5 w-5 shrink-0 object-contain"
+                            />
+                          </div>
+                        </div>
+
+                        {detail.teamStats.map((st) => {
+                          const sum = st.awayValue + st.homeValue || 1;
+                          const awayRatio = Math.round((st.awayValue / sum) * 100);
+                          const homeRatio = 100 - awayRatio;
+                          const lowerBetter =
+                            st.lowerBetter ?? st.key === 'totalTurnovers';
+                          const awayBetter = lowerBetter
+                            ? st.awayValue < st.homeValue
+                            : st.awayValue > st.homeValue;
+                          const homeBetter = lowerBetter
+                            ? st.homeValue < st.awayValue
+                            : st.homeValue > st.awayValue;
+
+                          const [cAway, cHome] = resolveDistinctColors(
+                            game.away.color,
+                            game.home.color
+                          );
+
+                          return (
+                            <div key={st.key} className="space-y-1.5">
+                              <div className="flex items-center justify-between text-[13px] tabular-nums sm:text-sm">
+                                <span
+                                  className={
+                                    awayBetter
+                                      ? 'font-extrabold text-zinc-950 dark:text-white'
+                                      : 'font-medium text-zinc-500 dark:text-zinc-400'
+                                  }
+                                >
+                                  {st.awayDisplay}
+                                </span>
+                                <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                                  {st.labelCn}
+                                </span>
+                                <span
+                                  className={
+                                    homeBetter
+                                      ? 'font-extrabold text-zinc-950 dark:text-white'
+                                      : 'font-medium text-zinc-500 dark:text-zinc-400'
+                                  }
+                                >
+                                  {st.homeDisplay}
+                                </span>
+                              </div>
+                              <div className="flex h-2 gap-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                                <motion.div
+                                  initial={{ width: '50%' }}
+                                  animate={{ width: `${awayRatio}%` }}
+                                  transition={{ type: 'spring', stiffness: 260, damping: 28 }}
+                                  style={{ backgroundColor: cAway }}
+                                  className={`h-full rounded-l-full ${
+                                    awayBetter ? 'opacity-90' : 'opacity-35'
+                                  }`}
+                                />
+                                <motion.div
+                                  initial={{ width: '50%' }}
+                                  animate={{ width: `${homeRatio}%` }}
+                                  transition={{ type: 'spring', stiffness: 260, damping: 28 }}
+                                  style={{ backgroundColor: cHome }}
+                                  className={`h-full rounded-r-full ${
+                                    homeBetter ? 'opacity-90' : 'opacity-35'
+                                  }`}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 ) : isSpoilerLocked ? (
                   <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-violet-300/60 bg-violet-500/[0.04] px-6 py-16 text-center dark:border-violet-500/30 dark:bg-violet-500/[0.06]">
                     <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-violet-500/12 text-violet-600 dark:bg-violet-400/18 dark:text-violet-300">
@@ -1435,7 +1787,7 @@ export function GameDetailSheet({
                       防剧透模式正在保护本场终场数据
                     </h3>
                     <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                      球员统计、投篮热图与分差流向图包含全场最终比分。你可以先沉浸观看实况回放（回放结束后将自动解锁），或立即手动揭晓。
+                      球员统计与球星雷达包含全场最终数据。你现在可直接切到「投篮图」或「走势 & 团队」查看随回放同步演进的无剧透图表，或立即手动揭晓。
                     </p>
                     <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                       <button
@@ -1444,7 +1796,7 @@ export function GameDetailSheet({
                         className="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-4.5 py-2 text-xs font-bold text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                       >
                         <PlayCircle className="h-4 w-4" />
-                        <span>返回 0 : 0 实况回放</span>
+                        <span>返回实况回放</span>
                       </button>
                       <button
                         type="button"
@@ -1573,15 +1925,7 @@ export function GameDetailSheet({
                       }
                     />
                   </div>
-                ) : tab === 'shots' ? (
-                  <NbaShotChart
-                    shots={detail.shots}
-                    away={game.away}
-                    home={game.home}
-                    awayPlayers={detail.boxscore.away.players}
-                    homePlayers={detail.boxscore.home.players}
-                  />
-                ) : tab === 'radar' ? (
+                ) : (
                   <NbaPlayerRadar
                     away={game.away}
                     home={game.home}
@@ -1590,208 +1934,6 @@ export function GameDetailSheet({
                     focusPlayer={radarFocus}
                     onInspectPlayer={onInspectPlayer}
                   />
-                ) : (
-                  <div className="space-y-5">
-                    {/* Flow Switcher: Lead Flow vs Win Probability */}
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-end">
-                        <div className="inline-flex rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
-                          {[
-                            { id: 'lead' as const, label: '分差流向 & 攻击波' },
-                            { id: 'winprob' as const, label: '实时胜率曲线' },
-                          ].map((m) => {
-                            const active = flowMode === m.id;
-                            return (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onClick={() => setFlowMode(m.id)}
-                                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                                  active
-                                    ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-700 dark:text-white'
-                                    : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
-                                }`}
-                              >
-                                {m.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {flowMode === 'lead' ? (
-                        <NbaLeadFlowChart
-                          points={detail.leadFlow}
-                          summary={detail.flowSummary}
-                          away={game.away}
-                          home={game.home}
-                        />
-                      ) : (
-                        <WinProbChart
-                          points={detail.winProbSeries}
-                          awayName={game.away.nameCn}
-                          homeName={game.home.nameCn}
-                          awayColor={game.away.color}
-                          homeColor={game.home.color}
-                        />
-                      )}
-                    </div>
-
-                    {/* Starters vs Bench Firepower Split */}
-                    {unitBreakdown &&
-                      unitBreakdown.away.starterPts + unitBreakdown.home.starterPts > 0 && (
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          {(
-                            [
-                              {
-                                team: game.away,
-                                split: unitBreakdown.away,
-                              },
-                              {
-                                team: game.home,
-                                split: unitBreakdown.home,
-                              },
-                            ] as const
-                          ).map(({ team, split }) => {
-                            const total = Math.max(1, split.starterPts + split.benchPts);
-                            const stPct = Math.round((split.starterPts / total) * 100);
-                            return (
-                              <div
-                                key={team.id}
-                                className="rounded-2xl border border-zinc-200/80 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
-                              >
-                                <div className="flex items-center justify-between text-[13px] font-bold">
-                                  <div className="flex items-center gap-2">
-                                    <img
-                                      src={team.logo}
-                                      alt={team.nameCn}
-                                      className="h-5 w-5 object-contain"
-                                    />
-                                    <span className="text-zinc-900 dark:text-zinc-100">
-                                      {team.nameCn} 火力构成
-                                    </span>
-                                  </div>
-                                  <span className="text-xs font-semibold text-zinc-500 tabular-nums dark:text-zinc-400">
-                                    首发占比 {stPct}%
-                                  </span>
-                                </div>
-                                <div className="mt-2.5 flex h-2.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-                                  <div
-                                    style={{
-                                      width: `${stPct}%`,
-                                      backgroundColor: team.color,
-                                    }}
-                                    className="h-full opacity-90"
-                                  />
-                                  <div
-                                    style={{ width: `${100 - stPct}%` }}
-                                    className="h-full bg-amber-400/85"
-                                  />
-                                </div>
-                                <div className="mt-2.5 flex justify-between text-xs font-semibold tabular-nums text-zinc-600 dark:text-zinc-300">
-                                  <span>首发 {split.starterPts} 分</span>
-                                  <span>替补 {split.benchPts} 分</span>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                    {/* Team Head-to-Head Bars */}
-                    <div className="space-y-3.5 rounded-2xl border border-zinc-200/80 bg-white p-4.5 dark:border-zinc-800 dark:bg-zinc-900">
-                      <div className="flex items-center justify-between gap-2 border-b border-zinc-100 pb-2.5 text-xs font-extrabold text-zinc-700 sm:text-[13px] dark:border-zinc-800 dark:text-zinc-200">
-                        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-                          <img
-                            src={game.away.logo}
-                            alt={game.away.nameCn}
-                            className="h-5 w-5 shrink-0 object-contain"
-                          />
-                          <span className="truncate sm:hidden">{game.away.nameCn}</span>
-                          <span className="hidden truncate sm:inline">{game.away.fullNameCn}</span>
-                        </div>
-                        <span className="shrink-0 text-xs font-bold whitespace-nowrap text-zinc-400">
-                          单项数据对比
-                        </span>
-                        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-                          <span className="truncate sm:hidden">{game.home.nameCn}</span>
-                          <span className="hidden truncate sm:inline">{game.home.fullNameCn}</span>
-                          <img
-                            src={game.home.logo}
-                            alt={game.home.nameCn}
-                            className="h-5 w-5 shrink-0 object-contain"
-                          />
-                        </div>
-                      </div>
-
-                      {detail.teamStats.map((st) => {
-                        const sum = st.awayValue + st.homeValue || 1;
-                        const awayRatio = Math.round((st.awayValue / sum) * 100);
-                        const homeRatio = 100 - awayRatio;
-                        const lowerBetter =
-                          st.lowerBetter ?? st.key === 'totalTurnovers';
-                        const awayBetter = lowerBetter
-                          ? st.awayValue < st.homeValue
-                          : st.awayValue > st.homeValue;
-                        const homeBetter = lowerBetter
-                          ? st.homeValue < st.awayValue
-                          : st.homeValue > st.awayValue;
-
-                        const [cAway, cHome] = resolveDistinctColors(
-                          game.away.color,
-                          game.home.color
-                        );
-
-                        return (
-                          <div key={st.key} className="space-y-1.5">
-                            <div className="flex items-center justify-between text-[13px] tabular-nums sm:text-sm">
-                              <span
-                                className={
-                                  awayBetter
-                                    ? 'font-extrabold text-zinc-950 dark:text-white'
-                                    : 'font-medium text-zinc-500 dark:text-zinc-400'
-                                }
-                              >
-                                {st.awayDisplay}
-                              </span>
-                              <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                                {st.labelCn}
-                              </span>
-                              <span
-                                className={
-                                  homeBetter
-                                    ? 'font-extrabold text-zinc-950 dark:text-white'
-                                    : 'font-medium text-zinc-500 dark:text-zinc-400'
-                                }
-                              >
-                                {st.homeDisplay}
-                              </span>
-                            </div>
-                            <div className="flex h-2 gap-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-                              <motion.div
-                                initial={{ width: '50%' }}
-                                animate={{ width: `${awayRatio}%` }}
-                                transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-                                style={{ backgroundColor: cAway }}
-                                className={`h-full rounded-l-full ${
-                                  awayBetter ? 'opacity-90' : 'opacity-35'
-                                }`}
-                              />
-                              <motion.div
-                                initial={{ width: '50%' }}
-                                animate={{ width: `${homeRatio}%` }}
-                                transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-                                style={{ backgroundColor: cHome }}
-                                className={`h-full rounded-r-full ${
-                                  homeBetter ? 'opacity-90' : 'opacity-35'
-                                }`}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
                 )
               ) : null}
             </div>

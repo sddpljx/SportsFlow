@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Activity,
   CheckCircle2,
+  Crosshair,
   Eye,
   Flame,
   FastForward,
@@ -13,14 +15,22 @@ import {
   Zap,
 } from 'lucide-react';
 import type {
+  GameFlowSummary,
+  LeadFlowPoint,
   NbaHighlightKind,
   NbaPlayItem,
+  NbaShotPoint,
   NormalizedGame,
   PlayerCardSeed,
+  PlayerStatLine,
 } from '../types/nba';
 import { resolveDistinctColors } from './NbaPlayerRadar';
+import { NbaShotChart } from './NbaShotChart';
+import { NbaLeadFlowChart } from './NbaLeadFlowChart';
 
 export interface ReplayScoreSnapshot {
+  replayIndex: number;
+  sec: number;
   period: number;
   clock: string;
   awayScore: number;
@@ -32,6 +42,12 @@ export interface ReplayScoreSnapshot {
 interface NbaPlayByPlayViewProps {
   plays: NbaPlayItem[];
   game: NormalizedGame;
+  shots?: NbaShotPoint[];
+  leadFlow?: LeadFlowPoint[];
+  flowSummary?: GameFlowSummary;
+  awayPlayers?: PlayerStatLine[];
+  homePlayers?: PlayerStatLine[];
+  initialReplayIndex?: number | null;
   autoStartReplay?: boolean;
   spoilerLocked?: boolean;
   onUnlockSpoiler?: () => void;
@@ -500,6 +516,12 @@ function HighlightStageCard({
 export function NbaPlayByPlayView({
   plays,
   game,
+  shots = [],
+  leadFlow = [],
+  flowSummary,
+  awayPlayers = [],
+  homePlayers = [],
+  initialReplayIndex = null,
   autoStartReplay = false,
   spoilerLocked = false,
   onUnlockSpoiler,
@@ -516,8 +538,9 @@ export function NbaPlayByPlayView({
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [replayPace, setReplayPace] = useState<ReplayPaceFilter>('scoring');
   const [speed, setSpeed] = useState<1 | 2 | 4>(1);
-  const [replayIndex, setReplayIndex] = useState<number | null>(null);
+  const [replayIndex, setReplayIndex] = useState<number | null>(initialReplayIndex);
   const [replayFinishedBanner, setReplayFinishedBanner] = useState<boolean>(false);
+  const [showSyncCharts, setShowSyncCharts] = useState<boolean>(false);
 
   // Feed Browse Filters (used when inspecting feed)
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('all');
@@ -544,6 +567,11 @@ export function NbaPlayByPlayView({
       setStagePlay(null);
       return;
     }
+    if (initialReplayIndex !== null && plays[initialReplayIndex]) {
+      setReplayIndex(initialReplayIndex);
+      return;
+    }
+
     if (autoStartReplay && plays.length > 0) {
       const firstIdx = plays.findIndex((p) => p.scoringPlay) ?? 0;
       const startIdx = spoilerLocked ? 0 : firstIdx >= 0 ? firstIdx : 0;
@@ -666,15 +694,16 @@ export function NbaPlayByPlayView({
     return () => window.clearTimeout(timer);
   }, [isPlaying, replayIndex, speed, findNextReplayIdx, plays, replayPace, triggerStage]);
 
-  // Sync evolving replay scoreboard up to GameDetailSheet hero
+  // Sync evolving replay scoreboard & elapsed second up to GameDetailSheet
   useEffect(() => {
     if (!onReplaySnapshotChange) return;
     if (replayIndex === null || !plays[replayIndex]) {
-      onReplaySnapshotChange(null);
       return;
     }
     const cur = plays[replayIndex];
     onReplaySnapshotChange({
+      replayIndex,
+      sec: cur.sec,
       period: cur.period,
       clock: cur.clock,
       awayScore: cur.awayScore,
@@ -684,11 +713,25 @@ export function NbaPlayByPlayView({
     });
   }, [replayIndex, isPlaying, plays, onReplaySnapshotChange]);
 
-  useEffect(() => {
-    return () => {
-      onReplaySnapshotChange?.(null);
-    };
-  }, [onReplaySnapshotChange]);
+  const handleSeekSec = useCallback(
+    (targetSec: number) => {
+      if (plays.length === 0) return;
+      let bestIdx = 0;
+      let bestDiff = Infinity;
+      plays.forEach((p, idx) => {
+        const d = Math.abs(p.sec - targetSec);
+        if (d < bestDiff) {
+          bestDiff = d;
+          bestIdx = idx;
+        }
+      });
+      setReplayIndex(bestIdx);
+      if (plays[bestIdx] && (plays[bestIdx].highlight || plays[bestIdx].scoringPlay)) {
+        triggerStage(plays[bestIdx]);
+      }
+    },
+    [plays, triggerStage]
+  );
 
   const handleTogglePlay = () => {
     if (plays.length === 0) return;
@@ -729,6 +772,7 @@ export function NbaPlayByPlayView({
   const handleResetReplay = () => {
     setIsPlaying(false);
     setReplayIndex(null);
+    onReplaySnapshotChange?.(null);
   };
 
   const periodsAvailable = useMemo(() => {
@@ -914,6 +958,22 @@ export function NbaPlayByPlayView({
               <FastForward className="h-3.5 w-3.5 text-zinc-400" />
               <span>{speed}x</span>
             </button>
+
+            {(shots.length > 0 || leadFlow.length > 1) && (
+              <button
+                type="button"
+                onClick={() => setShowSyncCharts((v) => !v)}
+                title="在回放面板内同步展开半场投篮落点与分差流向游标"
+                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition ${
+                  showSyncCharts
+                    ? 'border-emerald-500/45 bg-emerald-500/14 text-emerald-700 dark:border-emerald-400/40 dark:bg-emerald-400/16 dark:text-emerald-300'
+                    : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
+                }`}
+              >
+                <Crosshair className="h-3.5 w-3.5" />
+                <span>{showSyncCharts ? '收起同步图谱' : '同步落点/分差'}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1008,6 +1068,67 @@ export function NbaPlayByPlayView({
           </div>
         </div>
       </div>
+
+      {/* 2.5 Synchronized Shot Chart & Lead Flow Companion Panel */}
+      <AnimatePresence initial={false}>
+        {showSyncCharts && (shots.length > 0 || leadFlow.length > 1) && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18 }}
+            className="space-y-3 rounded-2xl border border-zinc-200/85 bg-white p-3.5 shadow-2xs dark:border-zinc-800 dark:bg-zinc-900"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="inline-flex items-center gap-1.5 font-extrabold text-zinc-800 dark:text-zinc-100">
+                <Activity className="h-3.5 w-3.5 text-emerald-500" />
+                <span>实况回放多维同步视窗（点击分差曲线可任意跳转时间轴）</span>
+              </div>
+              {effectiveReplayIdx !== null && plays[effectiveReplayIdx] && (
+                <span className="rounded-full bg-amber-500/14 px-2.5 py-0.5 font-extrabold tabular-nums text-amber-700 dark:text-amber-300">
+                  游标：{formatPeriodLabel(plays[effectiveReplayIdx].period)}{' '}
+                  {plays[effectiveReplayIdx].clock}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+              {shots.length > 0 && (
+                <NbaShotChart
+                  shots={shots}
+                  away={game.away}
+                  home={game.home}
+                  awayPlayers={awayPlayers}
+                  homePlayers={homePlayers}
+                  replayCursorSec={
+                    effectiveReplayIdx !== null && plays[effectiveReplayIdx]
+                      ? plays[effectiveReplayIdx].sec
+                      : null
+                  }
+                  compact
+                />
+              )}
+
+              {leadFlow.length > 1 && flowSummary && (
+                <NbaLeadFlowChart
+                  points={leadFlow}
+                  summary={flowSummary}
+                  away={game.away}
+                  home={game.home}
+                  replayCursorSec={
+                    effectiveReplayIdx !== null && plays[effectiveReplayIdx]
+                      ? plays[effectiveReplayIdx].sec
+                      : null
+                  }
+                  maskFuture={spoilerLocked}
+                  compact
+                  onSeekSec={handleSeekSec}
+                />
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* 3. Feed Filter Pills (Category + Quarter) */}
       <div className="flex flex-wrap items-center justify-between gap-2">

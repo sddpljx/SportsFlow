@@ -4,6 +4,7 @@ import { Award, ChevronRight, GitBranch, ListOrdered, Star } from 'lucide-react'
 import type {
   SoccerLeaderRow,
   SoccerLeagueKey,
+  SoccerPlayerSeed,
   SoccerStandingRow,
   SoccerStandingsResponse,
   SoccerTeamHubSeed,
@@ -20,6 +21,7 @@ interface SoccerStandingsViewProps {
   isFavoriteTeam?: (teamId: string) => boolean;
   onToggleFavorite?: (team: FavoriteTeam) => void;
   onInspectTeam?: (seed: SoccerTeamHubSeed) => void;
+  onInspectPlayer?: (seed: SoccerPlayerSeed) => void;
 }
 
 const STANDINGS_LEAGUES: { id: SoccerLeagueKey; label: string; dot: string }[] = [
@@ -282,12 +284,14 @@ function ScorersAssistsBoard({
   seasonLabel,
   leagueKey,
   onInspectTeam,
+  onInspectPlayer,
 }: {
   scorers: SoccerLeaderRow[];
   assists: SoccerLeaderRow[];
   seasonLabel: string;
   leagueKey: SoccerLeagueKey;
   onInspectTeam?: (seed: SoccerTeamHubSeed) => void;
+  onInspectPlayer?: (seed: SoccerPlayerSeed) => void;
 }) {
   const [cat, setCat] = useState<'goals' | 'assists'>('goals');
   const list = cat === 'goals' ? scorers : assists;
@@ -320,7 +324,7 @@ function ScorersAssistsBoard({
         </div>
 
         <span className="text-xs font-semibold text-zinc-400 tabular-nums">
-          {seasonLabel} · 点击队徽查看俱乐部主页
+          {seasonLabel} · 点击球员查看多线档案 · 点击队名看俱乐部
         </span>
       </div>
 
@@ -333,10 +337,26 @@ function ScorersAssistsBoard({
           <div className="divide-y divide-zinc-100 dark:divide-zinc-800/75">
             {list.map((row) => {
               const barPct = Math.min(100, Math.round((row.value / maxVal) * 100));
+              const canInspect = Boolean(onInspectPlayer && /^\d+$/.test(row.playerId));
               return (
                 <div
                   key={`${cat}-${row.playerId}`}
-                  className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-zinc-50/90 sm:px-5 sm:py-3.5 dark:hover:bg-zinc-800/45"
+                  onClick={() => {
+                    if (!canInspect) return;
+                    onInspectPlayer?.({
+                      id: row.playerId,
+                      name: row.name,
+                      nameCn: row.nameCn,
+                      jersey: row.jersey,
+                      teamId: row.teamId,
+                      teamNameCn: row.teamNameCn,
+                      teamLogo: row.teamLogo,
+                      teamColor: row.teamColor,
+                    });
+                  }}
+                  className={`group flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-zinc-50/90 sm:px-5 sm:py-3.5 dark:hover:bg-zinc-800/45 ${
+                    canInspect ? 'cursor-pointer' : ''
+                  }`}
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <span
@@ -368,7 +388,7 @@ function ScorersAssistsBoard({
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate text-sm font-extrabold text-zinc-900 sm:text-[15px] dark:text-white">
+                        <span className="truncate text-sm font-extrabold text-zinc-900 group-hover:underline sm:text-[15px] dark:text-white">
                           {row.nameCn}
                         </span>
                         {row.jersey && (
@@ -380,16 +400,18 @@ function ScorersAssistsBoard({
                       <div className="mt-0.5 flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
                         <button
                           type="button"
-                          onClick={() =>
-                            row.teamId &&
-                            onInspectTeam?.({
-                              id: row.teamId,
-                              nameCn: row.teamNameCn,
-                              logo: row.teamLogo,
-                              color: row.teamColor,
-                              leagueKey,
-                            })
-                          }
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (row.teamId) {
+                              onInspectTeam?.({
+                                id: row.teamId,
+                                nameCn: row.teamNameCn,
+                                logo: row.teamLogo,
+                                color: row.teamColor,
+                                leagueKey,
+                              });
+                            }
+                          }}
                           className="font-semibold text-zinc-700 hover:underline dark:text-zinc-300"
                         >
                           {row.teamNameCn}
@@ -622,6 +644,7 @@ export function SoccerStandingsView({
   isFavoriteTeam,
   onToggleFavorite,
   onInspectTeam,
+  onInspectPlayer,
 }: SoccerStandingsViewProps) {
   const [mode, setMode] = useState<'table' | 'leaders' | 'projection'>('table');
 
@@ -733,6 +756,7 @@ export function SoccerStandingsView({
             seasonLabel={data.seasonLabel}
             leagueKey={league}
             onInspectTeam={onInspectTeam}
+            onInspectPlayer={onInspectPlayer}
           />
         ) : (
           <QualificationProjectionView

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CalendarDays, Check, ChevronRight, Share2, Star, Users, X } from 'lucide-react';
 import type {
+  SoccerPlayerSeed,
   SoccerTeamHubSeed,
   SoccerTeamScheduleItem,
   SoccerTeamSquadMember,
@@ -17,6 +18,7 @@ interface SoccerTeamSheetProps {
   onToggleFavorite?: (team: FavoriteTeam) => void;
   onSelectMatchId?: (matchId: string) => void;
   onSwitchTeam?: (seed: SoccerTeamHubSeed) => void;
+  onInspectPlayer?: (seed: SoccerPlayerSeed) => void;
   onShareLink?: () => void;
   copiedShare?: boolean;
   onClose: () => void;
@@ -39,6 +41,7 @@ export function SoccerTeamSheet({
   onToggleFavorite,
   onSelectMatchId,
   onSwitchTeam,
+  onInspectPlayer,
   onShareLink,
   copiedShare = false,
   onClose,
@@ -147,63 +150,90 @@ export function SoccerTeamSheet({
     );
   };
 
-  const renderSquadCard = (m: SoccerTeamSquadMember) => (
-    <div
-      key={m.id}
-      className="flex items-center justify-between gap-2.5 rounded-2xl border border-zinc-200/80 bg-white px-3.5 py-2.5 dark:border-zinc-800 dark:bg-zinc-900"
-    >
-      <div className="flex min-w-0 items-center gap-2.5">
-        <div
-          style={{ backgroundColor: `${teamColor}16` }}
-          className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-200/60 text-xs font-black text-zinc-700 tabular-nums dark:border-zinc-700/60 dark:bg-zinc-800 dark:text-zinc-200"
-        >
-          {m.headshot ? (
-            <img
-              src={m.headshot}
-              alt={m.nameCn}
-              loading="lazy"
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <span>#{m.jersey || '·'}</span>
+  const renderSquadCard = (m: SoccerTeamSquadMember) => {
+    const canInspect = Boolean(onInspectPlayer && /^\d+$/.test(m.id));
+    return (
+      <div
+        key={m.id}
+        onClick={() => {
+          if (!canInspect) return;
+          onInspectPlayer?.({
+            id: m.id,
+            name: m.name,
+            nameCn: m.nameCn,
+            headshot: m.headshot,
+            jersey: m.jersey,
+            positionCn: m.positionCn,
+            teamId,
+            teamNameCn: shortNameCn,
+            teamLogo,
+            teamColor,
+          });
+        }}
+        className={`group flex items-center justify-between gap-2.5 rounded-2xl border border-zinc-200/80 bg-white px-3.5 py-2.5 transition dark:border-zinc-800 dark:bg-zinc-900 ${
+          canInspect
+            ? 'cursor-pointer hover:border-zinc-300 hover:shadow-2xs dark:hover:border-zinc-700'
+            : ''
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div
+            style={{ backgroundColor: `${teamColor}16` }}
+            className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-200/60 text-xs font-black text-zinc-700 tabular-nums dark:border-zinc-700/60 dark:bg-zinc-800 dark:text-zinc-200"
+          >
+            {m.headshot ? (
+              <img
+                src={m.headshot}
+                alt={m.nameCn}
+                loading="lazy"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span>#{m.jersey || '·'}</span>
+            )}
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-xs font-extrabold text-zinc-900 group-hover:underline sm:text-sm dark:text-white">
+                {m.nameCn}
+              </span>
+              {m.jersey && (
+                <span className="text-[11px] font-bold text-zinc-400 tabular-nums">
+                  #{m.jersey}
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              <span>{m.positionCn}</span>
+              {m.nationalityCn && (
+                <>
+                  <span>·</span>
+                  {m.flagLogo && (
+                    <img
+                      src={m.flagLogo}
+                      alt={m.nationalityCn}
+                      className="h-3 w-3 object-contain"
+                    />
+                  )}
+                  <span>{m.nationalityCn}</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 text-right text-[11px] text-zinc-400 tabular-nums">
+          <div>
+            {m.age && <div>{m.age}岁</div>}
+            {m.heightCm && <div>{m.heightCm}cm</div>}
+          </div>
+          {canInspect && (
+            <ChevronRight className="h-3.5 w-3.5 text-zinc-300 group-hover:text-zinc-600" />
           )}
         </div>
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate text-xs font-extrabold text-zinc-900 sm:text-sm dark:text-white">
-              {m.nameCn}
-            </span>
-            {m.jersey && (
-              <span className="text-[11px] font-bold text-zinc-400 tabular-nums">
-                #{m.jersey}
-              </span>
-            )}
-          </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-            <span>{m.positionCn}</span>
-            {m.nationalityCn && (
-              <>
-                <span>·</span>
-                {m.flagLogo && (
-                  <img
-                    src={m.flagLogo}
-                    alt={m.nationalityCn}
-                    className="h-3 w-3 object-contain"
-                  />
-                )}
-                <span>{m.nationalityCn}</span>
-              </>
-            )}
-          </div>
-        </div>
       </div>
-
-      <div className="shrink-0 text-right text-[11px] text-zinc-400 tabular-nums">
-        {m.age && <div>{m.age}岁</div>}
-        {m.heightCm && <div>{m.heightCm}cm</div>}
-      </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <AnimatePresence>

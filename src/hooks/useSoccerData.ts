@@ -4,6 +4,7 @@ import type {
   SoccerLeagueFilter,
   SoccerLeagueKey,
   SoccerMatchDetailResponse,
+  SoccerPlayerProfileResponse,
   SoccerScoreboardResponse,
   SoccerStandingsResponse,
   SoccerTeamHubResponse,
@@ -16,6 +17,7 @@ const soccerUpcomingCache = new Map<string, SoccerUpcomingResponse>();
 const soccerDetailCache = new Map<string, SoccerMatchDetailResponse>();
 const soccerStandingsCache = new Map<string, SoccerStandingsResponse>();
 const soccerTeamHubCache = new Map<string, SoccerTeamHubResponse>();
+const soccerPlayerCache = new Map<string, SoccerPlayerProfileResponse>();
 
 function makeBoardKey(
   date: string,
@@ -540,6 +542,64 @@ export function useSoccerTeamHub(teamId: string | null) {
       })
       .catch((err: any) => {
         if (!cancelled) setError(err?.message || '加载俱乐部主页失败');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [cleanId]);
+
+  return { data, loading, error };
+}
+
+export function useSoccerPlayerProfile(playerId: string | null) {
+  const cleanId = playerId && /^\d+$/.test(playerId.trim()) ? playerId.trim() : '';
+  const [data, setData] = useState<SoccerPlayerProfileResponse | null>(() =>
+    cleanId ? soccerPlayerCache.get(cleanId) ?? null : null
+  );
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!cleanId) {
+      setData(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
+    const cached = soccerPlayerCache.get(cleanId);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    setData(null);
+    setError(null);
+    setLoading(true);
+
+    let cancelled = false;
+    fetch(`/api/soccer/player/${encodeURIComponent(cleanId)}`)
+      .then(async (res) => {
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          throw new Error(body?.error || `HTTP ${res.status}`);
+        }
+        return res.json();
+      })
+      .then((json: SoccerPlayerProfileResponse) => {
+        if (cancelled) return;
+        soccerPlayerCache.set(cleanId, json);
+        setData(json);
+        setError(null);
+      })
+      .catch((err: any) => {
+        if (!cancelled) setError(err?.message || '加载足球球员档案失败');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

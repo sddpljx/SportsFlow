@@ -14,6 +14,7 @@ export type SoccerGameState = 'pre' | 'in' | 'post';
 
 export interface SoccerGoalSummaryItem {
   minute: string;
+  playerId?: string;
   playerNameCn: string;
   teamSide: 'home' | 'away';
   isPenalty?: boolean;
@@ -119,7 +120,9 @@ export interface SoccerKeyEventItem {
   period: number;
   teamSide?: 'home' | 'away';
   teamId?: string;
+  primaryPlayerId?: string;
   primaryPlayerCn?: string;
+  secondaryPlayerId?: string;
   secondaryPlayerCn?: string;
   detailCn: string;
   isScoring?: boolean;
@@ -320,5 +323,90 @@ export interface SoccerTeamHubResponse {
   recentResults: SoccerTeamScheduleItem[];
   upcomingFixtures: SoccerTeamScheduleItem[];
   squad: SoccerTeamSquadMember[];
+  fetchedAt: string;
+}
+
+export interface SoccerPlayerSeed {
+  id: string;
+  name?: string;
+  nameCn: string;
+  headshot?: string;
+  jersey?: string;
+  positionCn?: string;
+  teamId?: string;
+  teamNameCn?: string;
+  teamLogo?: string;
+  teamColor?: string;
+}
+
+export interface SoccerPlayerCompetitionSplit {
+  competitionCn: string;
+  leagueSlug: string;
+  appearances: number;
+  goals: number;
+  assists: number;
+  shots: number;
+  shotsOnTarget: number;
+  yellowCards: number;
+  redCards: number;
+  saves: number;
+}
+
+export interface SoccerPlayerMatchLogItem {
+  eventId: string;
+  beijingDate: string;
+  competitionCn: string;
+  isHome: boolean;
+  opponentId: string;
+  opponentNameCn: string;
+  opponentLogo: string;
+  scoreText: string;
+  result: 'W' | 'D' | 'L';
+  started: boolean;
+  goals: number;
+  assists: number;
+  shots: number;
+  shotsOnTarget: number;
+  foulsCommitted: number;
+  foulsSuffered: number;
+  yellowCards: number;
+  redCards: number;
+  saves: number;
+  impactScore: number;
+}
+
+export interface SoccerPlayerProfileResponse {
+  player: {
+    id: string;
+    name: string;
+    nameCn: string;
+    jersey?: string;
+    positionCode: string;
+    positionGroup: 'GK' | 'DEF' | 'MID' | 'FWD';
+    positionCn: string;
+    age?: number;
+    heightCm?: number;
+    nationalityCn?: string;
+    flagLogo?: string;
+    headshot?: string;
+    teamId: string;
+    teamNameCn: string;
+    teamLogo: string;
+    teamColor: string;
+  };
+  seasonLabel: string;
+  totals: {
+    appearances: number;
+    goals: number;
+    assists: number;
+    shots: number;
+    shotsOnTarget: number;
+    yellowCards: number;
+    redCards: number;
+    saves: number;
+    avgImpact: number;
+  };
+  splits: SoccerPlayerCompetitionSplit[];
+  matches: SoccerPlayerMatchLogItem[];
   fetchedAt: string;
 }

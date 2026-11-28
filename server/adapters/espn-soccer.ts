@@ -13,6 +13,9 @@ import type {
   SoccerLineupPlayer,
   SoccerLiveMiniStats,
   SoccerMatchDetailResponse,
+  SoccerPlayerCompetitionSplit,
+  SoccerPlayerMatchLogItem,
+  SoccerPlayerProfileResponse,
   SoccerRecentFormMatch,
   SoccerScoreboardResponse,
   SoccerStandingRow,
@@ -387,12 +390,14 @@ export function normalizeSoccerEvent(
 
     if (d?.scoringPlay && side) {
       const ath = d?.athletesInvolved?.[0];
+      const playerId = ath?.id ? String(ath.id) : undefined;
       const playerNameCn = ath
         ? resolveSoccerPlayerCn(ath.displayName || ath.fullName, ath.shortName)
         : '进球';
       const minute = String(d?.clock?.displayValue || '');
       goals.push({
         minute,
+        playerId,
         playerNameCn,
         teamSide: side,
         isPenalty: Boolean(d?.penaltyKick),
@@ -922,6 +927,8 @@ function parseKeyEvents(
 
     const p0 = ev?.participants?.[0]?.athlete;
     const p1 = ev?.participants?.[1]?.athlete;
+    const primaryPlayerId = p0?.id ? String(p0.id) : undefined;
+    const secondaryPlayerId = p1?.id ? String(p1.id) : undefined;
     const primaryCn = p0
       ? resolveSoccerPlayerCn(p0.displayName || p0.fullName, p0.shortName)
       : undefined;
@@ -1002,7 +1009,9 @@ function parseKeyEvents(
       period,
       teamSide,
       teamId: tId || undefined,
+      primaryPlayerId,
       primaryPlayerCn: primaryCn,
+      secondaryPlayerId,
       secondaryPlayerCn: secondaryCn,
       detailCn,
       isScoring: Boolean(ev?.scoringPlay),
@@ -1147,7 +1156,7 @@ export async function getSoccerMatchDetail(
 ): Promise<SoccerMatchDetailResponse> {
   const allowStale = opts?.allowStale ?? true;
   const { data } = await apiCache.getOrFetch(
-    `soccer:detail:v1:${eventId}`,
+    `soccer:detail:v2:${eventId}`,
     12_000,
     async () => {
       const sum = await fetchJson(`${ESPN_SOCCER_BASE}/all/summary?event=${eventId}`);
@@ -1233,6 +1242,7 @@ export async function getSoccerMatchDetail(
           ) {
             baseMatch.goals.push({
               minute: ke.clock,
+              playerId: ke.primaryPlayerId,
               playerNameCn: ke.primaryPlayerCn || '进球',
               teamSide: ke.teamSide,
               isPenalty: ke.kind === 'penalty_goal',
@@ -1278,7 +1288,7 @@ export async function getSoccerMatchDetail(
       const rawComm: any[] = Array.isArray(sum?.commentary) ? sum.commentary : [];
       const commentary: SoccerCommentaryItem[] = rawComm
         .filter((c) => c?.text)
-        .slice(-36)
+        .slice(-72)
         .reverse()
         .map((c, idx) => ({
           sequence: Number(c?.sequence ?? idx),
@@ -1692,6 +1702,433 @@ export async function getSoccerTeamHub(teamId: string): Promise<SoccerTeamHubRes
       } satisfies SoccerTeamHubResponse;
     },
     1800_000
+  );
+
+  return data;
+}
+
+// ============================================================
+// Soccer Player Multi-Competition Profile & Recent Match Log
+// ============================================================
+const ESPN_SOCCER_WEB_V3 = 'https://site.web.api.espn.com/apis/common/v3/sports/soccer';
+
+function parseHeightDisplayToCm(displayHeight?: string, rawInches?: number): number | undefined {
+  const numIn = Number(rawInches || 0);
+  if (numIn > 45) return Math.round(numIn * 2.54);
+  if (!displayHeight) return undefined;
+  const m = String(displayHeight).match(/(\d+)\s*'\s*(\d+)/);
+  if (m) {
+    const inches = (Number(m[1]) || 0) * 12 + (Number(m[2]) || 0);
+    return inches > 45 ? Math.round(inches * 2.54) : undefined;
+  }
+  const cmMatch = String(displayHeight).match(/(\d{3})\s*cm/i);
+  if (cmMatch) return Number(cmMatch[1]);
+  return undefined;
+}
+
+function computeSoccerMatchImpact(params: {
+  isGk: boolean;
+  started: boolean;
+  result: 'W' | 'D' | 'L';
+  goals: number;
+  assists: number;
+  shots: number;
+  shotsOnTarget: number;
+  saves: number;
+  foulsSuffered: number;
+  yellowCards: number;
+  redCards: number;
+}): number {
+  let score = params.started ? 6.5 : 6.1;
+  if (params.result === 'W') score += 0.35;
+  else if (params.result === 'D') score += 0.05;
+  else score -= 0.22;
+
+  if (params.isGk) {
+    score += Math.min(2.2, params.saves * 0.34);
+  } else {
+    score += params.goals * 1.35;
+    score += params.assists * 0.9;
+    score += Math.min(0.95, params.shotsOnTarget * 0.24 + params.shots * 0.06);
+    score += Math.min(0.35, params.foulsSuffered * 0.08);
+  }
+
+  score -= params.yellowCards * 0.25;
+  score -= params.redCards * 1.35;
+
+  return Math.round(Math.max(5.0, Math.min(9.9, score)) * 10) / 10;
+}
+
+export async function getSoccerPlayerProfile(
+  playerId: string
+): Promise<SoccerPlayerProfileResponse> {
+  const cleanId = String(playerId || '').trim();
+  if (!/^\d+$/.test(cleanId)) {
+    throw new Error('Invalid soccer player ID');
+  }
+
+  const { data } = await apiCache.getOrFetch(
+    `soccer:player:profile:v1:${cleanId}`,
+    600_000,
+    async () => {
+      const [bioRes, ovRes, glRes] = await Promise.all([
+        fetchJson(`${ESPN_SOCCER_WEB_V3}/athletes/${cleanId}`),
+        fetchJson(`${ESPN_SOCCER_WEB_V3}/athletes/${cleanId}/overview`).catch(() => null),
+        fetchJson(`${ESPN_SOCCER_WEB_V3}/athletes/${cleanId}/gamelog`).catch(() => null),
+      ]);
+
+      const ath = bioRes?.athlete || {};
+      const rawTeam = ath?.team || {};
+      const teamId = String(rawTeam.id || '');
+      const clubMeta = resolveSoccerClubMeta(
+        teamId,
+        rawTeam.displayName || rawTeam.name || '',
+        rawTeam.shortDisplayName || '',
+        rawTeam.abbreviation || '',
+        rawTeam.color || ''
+      );
+
+      const pos = resolvePositionInfo(
+        ath?.position?.abbreviation,
+        ath?.position?.displayName || ath?.position?.name
+      );
+      const isGk = pos.group === 'GK';
+
+      const seasonLabel =
+        String(
+          bioRes?.season?.displayName ||
+            ath?.statsSummary?.displayName ||
+            glRes?.seasonTypes?.[0]?.displayName ||
+            '2026-27 赛季'
+        )
+          .replace(/\s*Stats$/i, '')
+          .trim() || '2026-27 赛季';
+
+      // 1. Parse Multi-Competition Season Splits from overview.statistics
+      const statNames: string[] = Array.isArray(ovRes?.statistics?.names)
+        ? ovRes.statistics.names
+        : [];
+      const rawSplits: any[] = Array.isArray(ovRes?.statistics?.splits)
+        ? ovRes.statistics.splits
+        : [];
+
+      const readStatFromArr = (arr: any[], ...keys: string[]): number => {
+        for (const k of keys) {
+          const idx = statNames.indexOf(k);
+          if (idx >= 0 && arr[idx] !== undefined) {
+            const raw = String(arr[idx]);
+            const m = raw.match(/^(\d+)\s*\((\d+)\)/);
+            if (m) return Number(m[1]) + Number(m[2]);
+            const n = parseFloat(raw);
+            if (Number.isFinite(n)) return n;
+          }
+        }
+        return 0;
+      };
+
+      const splits: SoccerPlayerCompetitionSplit[] = rawSplits
+        .map((sp) => {
+          const sArr: any[] = Array.isArray(sp?.stats) ? sp.stats : [];
+          const leagueSlug = String(sp?.leagueSlug || '');
+          const competitionCn = translateCompetitionNameCn(
+            sp?.displayName || leagueSlug || '赛事'
+          );
+          const appearances = readStatFromArr(
+            sArr,
+            'appearances',
+            'starts',
+            'starts-subIns'
+          );
+          return {
+            competitionCn,
+            leagueSlug,
+            appearances,
+            goals: readStatFromArr(sArr, 'totalGoals'),
+            assists: readStatFromArr(sArr, 'goalAssists'),
+            shots: readStatFromArr(sArr, 'totalShots'),
+            shotsOnTarget: readStatFromArr(sArr, 'shotsOnTarget'),
+            yellowCards: readStatFromArr(sArr, 'yellowCards'),
+            redCards: readStatFromArr(sArr, 'redCards'),
+            saves: readStatFromArr(sArr, 'saves'),
+          };
+        })
+        .filter((s) => s.appearances > 0 || s.goals > 0 || s.assists > 0 || s.saves > 0);
+
+      // Fallback to athlete.statsSummary if splits were empty
+      if (splits.length === 0 && Array.isArray(ath?.statsSummary?.statistics)) {
+        const sumStats: any[] = ath.statsSummary.statistics;
+        const getSumVal = (name: string): number => {
+          const hit = sumStats.find((x) => x?.name === name);
+          if (!hit) return 0;
+          const disp = String(hit.displayValue ?? hit.value ?? '0');
+          const m = disp.match(/^(\d+)\s*\((\d+)\)/);
+          if (m) return Number(m[1]) + Number(m[2]);
+          return Number(hit.value ?? parseFloat(disp)) || 0;
+        };
+        const app = getSumVal('starts-subIns') || getSumVal('appearances');
+        const g = getSumVal('totalGoals');
+        const a = getSumVal('goalAssists');
+        const sv = getSumVal('saves');
+        if (app > 0 || g > 0 || a > 0 || sv > 0) {
+          splits.push({
+            competitionCn: translateCompetitionNameCn(
+              ath?.statsSummary?.displayName || '联赛'
+            ),
+            leagueSlug: 'league',
+            appearances: app,
+            goals: g,
+            assists: a,
+            shots: getSumVal('totalShots'),
+            shotsOnTarget: getSumVal('shotsOnTarget'),
+            yellowCards: getSumVal('yellowCards'),
+            redCards: getSumVal('redCards'),
+            saves: sv,
+          });
+        }
+      }
+
+      // 2. Parse Recent Matches (merging overview.gameLog across all competitions + gamelog)
+      const matchById = new Map<string, SoccerPlayerMatchLogItem & { _ts: number }>();
+
+      const ingestLogBatch = (
+        names: string[],
+        statEvents: any[],
+        eventsDict: Record<string, any>
+      ) => {
+        if (!Array.isArray(statEvents) || !eventsDict) return;
+        const idxOf = (...keys: string[]) => {
+          for (const k of keys) {
+            const i = names.indexOf(k);
+            if (i >= 0) return i;
+          }
+          return -1;
+        };
+
+        const iApp = idxOf('appearances', 'subIns');
+        const iG = idxOf('totalGoals');
+        const iA = idxOf('goalAssists');
+        const iSh = idxOf('totalShots');
+        const iSog = idxOf('shotsOnTarget');
+        const iFc = idxOf('foulsCommitted');
+        const iFs = idxOf('foulsSuffered');
+        const iYc = idxOf('yellowCards');
+        const iRc = idxOf('redCards');
+        const iSv = idxOf('saves');
+
+        for (const se of statEvents) {
+          const evId = String(se?.eventId || '');
+          if (!evId || matchById.has(evId)) continue;
+          const metaEv = eventsDict[evId];
+          if (!metaEv) continue;
+
+          const sArr: any[] = Array.isArray(se?.stats) ? se.stats : [];
+          const appRaw = iApp >= 0 ? String(sArr[iApp] ?? '') : 'Started';
+          if (/unused|did not play|dnp/i.test(appRaw)) continue;
+
+          const dt = metaEv.gameDate ? new Date(metaEv.gameDate) : new Date();
+          const ts = dt.getTime();
+          if (Number.isNaN(ts)) continue;
+          const beijingDate = SHANGHAI_DATE_FMT.format(dt);
+
+          const opp = metaEv.opponent || {};
+          const oppId = String(opp.id || '');
+          const oppMeta = resolveSoccerClubMeta(
+            oppId,
+            opp.displayName || '',
+            opp.shortDisplayName || '',
+            opp.abbreviation || ''
+          );
+
+          const evTeamId = String(metaEv.team?.id || teamId);
+          const isHome =
+            String(metaEv.homeTeamId || '') === evTeamId || metaEv.atVs === 'vs';
+          const hSc = metaEv.homeTeamScore ?? '';
+          const aSc = metaEv.awayTeamScore ?? '';
+          const scoreText =
+            hSc !== '' && aSc !== ''
+              ? `${hSc}-${aSc}`
+              : String(metaEv.score || '0-0').replace(/\s+/g, '');
+
+          const rawRes = String(metaEv.gameResult || 'D').toUpperCase();
+          const result: 'W' | 'D' | 'L' =
+            rawRes === 'W' ? 'W' : rawRes === 'L' ? 'L' : 'D';
+
+          const numAt = (idx: number) =>
+            idx >= 0 ? Number(parseFloat(String(sArr[idx] ?? '0'))) || 0 : 0;
+
+          const started = !/sub/i.test(appRaw);
+          const goals = numAt(iG);
+          const assists = numAt(iA);
+          const shots = numAt(iSh);
+          const shotsOnTarget = numAt(iSog);
+          const foulsCommitted = numAt(iFc);
+          const foulsSuffered = numAt(iFs);
+          const yellowCards = numAt(iYc);
+          const redCards = numAt(iRc);
+          const saves = numAt(iSv);
+
+          const impactScore = computeSoccerMatchImpact({
+            isGk,
+            started,
+            result,
+            goals,
+            assists,
+            shots,
+            shotsOnTarget,
+            saves,
+            foulsSuffered,
+            yellowCards,
+            redCards,
+          });
+
+          matchById.set(evId, {
+            _ts: ts,
+            eventId: evId,
+            beijingDate,
+            competitionCn: translateCompetitionNameCn(
+              metaEv.leagueName || metaEv.leagueShortName || ''
+            ),
+            isHome,
+            opponentId: oppId,
+            opponentNameCn: oppMeta.nameCn,
+            opponentLogo:
+              opp.logo ||
+              (oppId ? `https://a.espncdn.com/i/teamlogos/soccer/500/${oppId}.png` : ''),
+            scoreText,
+            result,
+            started,
+            goals,
+            assists,
+            shots,
+            shotsOnTarget,
+            foulsCommitted,
+            foulsSuffered,
+            yellowCards,
+            redCards,
+            saves,
+            impactScore,
+          });
+        }
+      };
+
+      // Overview gameLog first (includes UCL, Domestic Cups & League!)
+      const ovGlBlock = ovRes?.gameLog?.statistics?.[0];
+      if (ovGlBlock && ovRes?.gameLog?.events) {
+        ingestLogBatch(
+          Array.isArray(ovGlBlock.names) ? ovGlBlock.names : [],
+          ovGlBlock.events || [],
+          ovRes.gameLog.events
+        );
+      }
+
+      // Full League gamelog second
+      const glNames: string[] = Array.isArray(glRes?.names) ? glRes.names : [];
+      const glEventsDict: Record<string, any> = glRes?.events || {};
+      for (const st of glRes?.seasonTypes || []) {
+        for (const cat of st?.categories || []) {
+          ingestLogBatch(glNames, cat?.events || [], glEventsDict);
+        }
+      }
+
+      const matchesChrono = Array.from(matchById.values())
+        .sort((a, b) => a._ts - b._ts)
+        .slice(-12)
+        .map(({ _ts: _, ...rest }) => rest);
+
+      // Compute aggregated season totals (from splits when available, else recent matches)
+      const sumSplit = <K extends keyof SoccerPlayerCompetitionSplit>(k: K): number =>
+        splits.reduce((acc, s) => acc + (Number(s[k]) || 0), 0);
+
+      const totalApp =
+        splits.length > 0 ? sumSplit('appearances') : matchesChrono.length;
+      const totalGoals =
+        splits.length > 0
+          ? sumSplit('goals')
+          : matchesChrono.reduce((a, m) => a + m.goals, 0);
+      const totalAssists =
+        splits.length > 0
+          ? sumSplit('assists')
+          : matchesChrono.reduce((a, m) => a + m.assists, 0);
+      const totalShots =
+        splits.length > 0
+          ? sumSplit('shots')
+          : matchesChrono.reduce((a, m) => a + m.shots, 0);
+      const totalSog =
+        splits.length > 0
+          ? sumSplit('shotsOnTarget')
+          : matchesChrono.reduce((a, m) => a + m.shotsOnTarget, 0);
+      const totalYc =
+        splits.length > 0
+          ? sumSplit('yellowCards')
+          : matchesChrono.reduce((a, m) => a + m.yellowCards, 0);
+      const totalRc =
+        splits.length > 0
+          ? sumSplit('redCards')
+          : matchesChrono.reduce((a, m) => a + m.redCards, 0);
+      const totalSaves =
+        splits.length > 0
+          ? sumSplit('saves')
+          : matchesChrono.reduce((a, m) => a + m.saves, 0);
+
+      const avgImpact =
+        matchesChrono.length > 0
+          ? Math.round(
+              (matchesChrono.reduce((a, m) => a + m.impactScore, 0) /
+                matchesChrono.length) *
+                10
+            ) / 10
+          : 6.8;
+
+      const teamLogo =
+        rawTeam.logos?.[0]?.href ||
+        rawTeam.logo ||
+        (teamId ? `https://a.espncdn.com/i/teamlogos/soccer/500/${teamId}.png` : '');
+
+      const headshot =
+        typeof ath.headshot === 'string'
+          ? ath.headshot
+          : ath.headshot?.href || undefined;
+
+      return {
+        player: {
+          id: cleanId,
+          name: ath.displayName || ath.fullName || 'Player',
+          nameCn: resolveSoccerPlayerCn(
+            ath.displayName || ath.fullName,
+            ath.shortName
+          ),
+          jersey: ath.jersey ? String(ath.jersey) : undefined,
+          positionCode: pos.code,
+          positionGroup: pos.group,
+          positionCn: pos.labelCn,
+          age: Number(ath.age || 0) || undefined,
+          heightCm: parseHeightDisplayToCm(ath.displayHeight, ath.height),
+          nationalityCn: resolveCountryCn(ath.citizenship || ath.flag?.alt),
+          flagLogo: ath.flag?.href || undefined,
+          headshot,
+          teamId,
+          teamNameCn: clubMeta.nameCn,
+          teamLogo,
+          teamColor: clubMeta.color,
+        },
+        seasonLabel,
+        totals: {
+          appearances: totalApp,
+          goals: totalGoals,
+          assists: totalAssists,
+          shots: totalShots,
+          shotsOnTarget: totalSog,
+          yellowCards: totalYc,
+          redCards: totalRc,
+          saves: totalSaves,
+          avgImpact,
+        },
+        splits,
+        matches: matchesChrono,
+        fetchedAt: new Date().toISOString(),
+      } satisfies SoccerPlayerProfileResponse;
+    },
+    3600_000
   );
 
   return data;

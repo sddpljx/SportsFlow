@@ -6,7 +6,7 @@ export interface NbaTeamMeta {
   color: string;
 }
 
-const RAW_TEAMS: Record<string, NbaTeamMeta> = {
+export const RAW_NBA_TEAMS: Record<string, NbaTeamMeta> = {
   ATL: { abbr: 'ATL', cityCn: '亚特兰大', nameCn: '老鹰', fullNameCn: '亚特兰大老鹰', color: '#E03A3E' },
   BOS: { abbr: 'BOS', cityCn: '波士顿', nameCn: '凯尔特人', fullNameCn: '波士顿凯尔特人', color: '#007A33' },
   BKN: { abbr: 'BKN', cityCn: '布鲁克林', nameCn: '篮网', fullNameCn: '布鲁克林篮网', color: '#27272A' },
@@ -52,8 +52,8 @@ const ESPN_ABBR_ALIAS: Record<string, string> = {
 export function resolveTeamMeta(espnAbbr: string, fallbackEn = '', fallbackColor = ''): NbaTeamMeta {
   const upper = (espnAbbr || '').toUpperCase();
   const canonical = ESPN_ABBR_ALIAS[upper] || upper;
-  if (RAW_TEAMS[canonical]) {
-    return RAW_TEAMS[canonical];
+  if (RAW_NBA_TEAMS[canonical]) {
+    return RAW_NBA_TEAMS[canonical];
   }
   return {
     abbr: canonical || 'NBA',
@@ -99,7 +99,7 @@ export function translateTournamentHeadlineCn(rawHeadline?: string): string | un
   return undefined;
 }
 
-const PLAYER_CN_MAP: Record<string, string> = {
+export const NBA_PLAYER_CN_MAP: Record<string, string> = {
   'LeBron James': '詹姆斯',
   'Stephen Curry': '库里',
   'Nikola Jokic': '约基奇',
@@ -349,8 +349,8 @@ const PLAYER_CN_MAP: Record<string, string> = {
 };
 
 export function resolvePlayerCn(displayName = '', shortName = ''): string {
-  if (PLAYER_CN_MAP[displayName]) {
-    return PLAYER_CN_MAP[displayName];
+  if (NBA_PLAYER_CN_MAP[displayName]) {
+    return NBA_PLAYER_CN_MAP[displayName];
   }
   return shortName || displayName;
 }

@@ -31,10 +31,12 @@ import type {
   LolTeamSide,
 } from '../types/lol';
 import { RollingNumber } from './RollingNumber';
+import { ExcitementBadge } from './GameCard';
 import { LolRoleBadge } from './PositionBadge';
 import { LolPlayerRadar } from './LolPlayerRadar';
+import { LolPregamePreview } from './LolPregamePreview';
 
-export type LolDetailTab = 'lanes' | 'radar' | 'gold' | 'draft';
+export type LolDetailTab = 'pregame' | 'lanes' | 'radar' | 'gold' | 'draft';
 
 interface LolDetailSheetProps {
   seedMatch: LolMatchCardData | null;
@@ -44,6 +46,7 @@ interface LolDetailSheetProps {
   noSpoiler?: boolean;
   selectedGameNum: number | undefined;
   onSelectGameNum: (num: number) => void;
+  onSelectMatchId?: (matchId: string) => void;
   onInspectTeam?: (seed: LolTeamHubSeed) => void;
   onInspectPlayer?: (seed: LolPlayerSeed) => void;
   onShareLink?: () => void;
@@ -1262,6 +1265,7 @@ export function LolDetailSheet({
   noSpoiler = false,
   selectedGameNum,
   onSelectGameNum,
+  onSelectMatchId,
   onInspectTeam,
   onInspectPlayer,
   onShareLink,
@@ -1270,7 +1274,9 @@ export function LolDetailSheet({
 }: LolDetailSheetProps) {
   const isMobile = useIsMobile();
   const dragControls = useDragControls();
-  const [tab, setTab] = useState<LolDetailTab>('lanes');
+  const [tab, setTab] = useState<LolDetailTab>(() =>
+    seedMatch?.state === 'unstarted' ? 'pregame' : 'lanes'
+  );
   const [radarFocusRole, setRadarFocusRole] = useState<LolRole | null>(null);
   const [spoilerRevealed, setSpoilerRevealed] = useState(false);
 
@@ -1287,11 +1293,11 @@ export function LolDetailSheet({
 
   useEffect(() => {
     if (seedMatch?.id) {
-      setTab('lanes');
+      setTab(seedMatch.state === 'unstarted' ? 'pregame' : 'lanes');
       setRadarFocusRole(null);
       setSpoilerRevealed(false);
     }
-  }, [seedMatch?.id]);
+  }, [seedMatch?.id, seedMatch?.state === 'unstarted']);
 
   useEffect(() => {
     if (!seedMatch) return;
@@ -1447,6 +1453,9 @@ export function LolDetailSheet({
                   <span className="shrink-0 rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                     BO{match.bestOf}
                   </span>
+                  {match.excitement && (
+                    <ExcitementBadge excitement={match.excitement} compact />
+                  )}
                   <span
                     className={`shrink-0 text-[11px] font-bold tabular-nums ${
                       isSpoilerLocked
@@ -1613,9 +1622,9 @@ export function LolDetailSheet({
                 </div>
               </div>
 
-              {/* Compact Game Number Switcher + 4 Sub-View Tabs */}
+              {/* Compact Game Number Switcher + Sub-View Tabs */}
               <div className="relative mt-2 flex flex-col gap-1.5 sm:mt-2.5 lg:flex-row lg:items-center lg:justify-between">
-                {totalSlots > 0 && (
+                {match.state !== 'unstarted' && totalSlots > 0 && (
                   <div className="no-scrollbar flex w-full items-center gap-0.5 overflow-x-auto rounded-xl bg-zinc-100 p-0.5 lg:w-auto dark:bg-zinc-800">
                     {Array.from({ length: totalSlots }).map((_, idx) => {
                       const num = idx + 1;
@@ -1623,13 +1632,16 @@ export function LolDetailSheet({
                       const realPlayable =
                         nav?.state === 'completed' || nav?.state === 'inProgress';
                       const clickable = isSpoilerLocked ? true : Boolean(realPlayable);
-                      const active = currentGameNum === num;
+                      const active = currentGameNum === num && tab !== 'pregame';
                       return (
                         <button
                           key={`g-tab-${num}`}
                           type="button"
                           disabled={!clickable}
-                          onClick={() => onSelectGameNum(num)}
+                          onClick={() => {
+                            onSelectGameNum(num);
+                            if (tab === 'pregame') setTab('lanes');
+                          }}
                           className={`relative flex-1 rounded-lg px-2.5 py-1 text-center text-xs font-bold whitespace-nowrap transition-colors lg:flex-none lg:px-3 ${
                             active
                               ? 'text-zinc-900 dark:text-white'
@@ -1652,45 +1664,72 @@ export function LolDetailSheet({
                   </div>
                 )}
 
-                <div className="grid w-full grid-cols-4 rounded-xl bg-zinc-100 p-0.5 lg:inline-flex lg:w-auto dark:bg-zinc-800">
-                  {[
-                    { id: 'lanes' as const, label: '分路对位', icon: Swords },
-                    { id: 'radar' as const, label: '选手六维', icon: Hexagon },
-                    { id: 'gold' as const, label: '经济龙魂', icon: Activity },
-                    { id: 'draft' as const, label: '全局 BP', icon: Layers },
-                  ].map((item) => {
-                    const Icon = item.icon;
-                    const active = tab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setTab(item.id)}
-                        className={`relative flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-xs font-bold whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3 ${
-                          active
-                            ? 'text-zinc-900 dark:text-white'
-                            : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
-                        }`}
-                      >
-                        {active && (
-                          <motion.div
-                            layoutId="lol-detail-view-tab"
-                            transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-                            className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
-                          />
-                        )}
-                        <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />
-                        <span className="relative z-10">{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {match.state === 'unstarted' ? (
+                  <div className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-100 px-3 py-1.5 text-xs font-extrabold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100">
+                    <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                    <span>赛前五路对位前瞻 · 六维雷达与英雄池碰撞</span>
+                  </div>
+                ) : (
+                  <div className="no-scrollbar flex w-full items-center overflow-x-auto rounded-xl bg-zinc-100 p-0.5 lg:inline-flex lg:w-auto dark:bg-zinc-800">
+                    {[
+                      { id: 'lanes' as const, label: '分路对位', icon: Swords },
+                      { id: 'radar' as const, label: '选手六维', icon: Hexagon },
+                      { id: 'gold' as const, label: '经济龙魂', icon: Activity },
+                      { id: 'draft' as const, label: '全局 BP', icon: Layers },
+                      { id: 'pregame' as const, label: '前瞻/交手', icon: Sparkles },
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      const active = tab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setTab(item.id)}
+                          className={`relative flex shrink-0 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1 text-xs font-bold whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3 lg:flex-none ${
+                            active
+                              ? 'text-zinc-900 dark:text-white'
+                              : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
+                          }`}
+                        >
+                          {active && (
+                            <motion.div
+                              layoutId="lol-detail-view-tab"
+                              transition={{ type: 'spring', stiffness: 520, damping: 36 }}
+                              className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
+                            />
+                          )}
+                          <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />
+                          <span className="relative z-10">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Body */}
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-3 md:px-5 md:py-3.5">
-              {loading && !activeGame && currentNavItem?.state !== 'unneeded' ? (
+              {match.state === 'unstarted' || tab === 'pregame' ? (
+                loading && !detail?.pregame ? (
+                  <div className="space-y-3 py-4">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                      <div
+                        key={i}
+                        className="h-24 animate-pulse rounded-2xl bg-zinc-100 dark:bg-zinc-800/70"
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <LolPregamePreview
+                    match={match}
+                    pregame={detail?.pregame}
+                    onInspectPlayer={onInspectPlayer}
+                    onInspectTeam={onInspectTeam}
+                    onSelectMatchId={onSelectMatchId}
+                  />
+                )
+              ) : loading && !activeGame && currentNavItem?.state !== 'unneeded' ? (
                 <div className="space-y-3 py-4">
                   {Array.from({ length: 5 }).map((_, i) => (
                     <div

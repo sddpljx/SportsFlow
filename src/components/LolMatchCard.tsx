@@ -4,6 +4,7 @@ import { ChevronRight, Eye, EyeOff, Star, Swords, Zap } from 'lucide-react';
 import type { LolMatchCardData, LolTeamHubSeed, LolTeamSide } from '../types/lol';
 import type { FavoriteTeam } from '../types/user';
 import { RollingNumber } from './RollingNumber';
+import { ExcitementBadge } from './GameCard';
 
 interface LolMatchCardProps {
   match: LolMatchCardData;
@@ -275,6 +276,9 @@ export function LolMatchCard({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {match.excitement && (
+              <ExcitementBadge excitement={match.excitement} compact />
+            )}
             <span className="rounded-lg bg-zinc-100 px-2 py-0.5 text-xs font-bold text-zinc-600 tabular-nums dark:bg-zinc-800 dark:text-zinc-300">
               BO{match.bestOf}
             </span>
@@ -421,10 +425,14 @@ export function LolMatchCard({
         )}
 
         {spoilerMasked && (
-          <div className="mt-3 flex items-center justify-between rounded-2xl border border-violet-500/20 bg-violet-500/[0.06] px-3 py-2 text-xs text-violet-700 dark:border-violet-400/20 dark:bg-violet-400/10 dark:text-violet-300">
-            <span className="inline-flex items-center gap-1.5 font-semibold">
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-violet-500/20 bg-violet-500/[0.06] px-3 py-2 text-xs text-violet-700 dark:border-violet-400/20 dark:bg-violet-400/10 dark:text-violet-300">
+            <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold">
               <EyeOff className="h-3.5 w-3.5 shrink-0" />
-              <span>已隐藏系列赛比分与战况 · 点击从第 1 局看起</span>
+              <span className="truncate">
+                {match.excitement
+                  ? `${match.excitement.reasonNoSpoiler} · 点击从第 1 局看起`
+                  : '已隐藏系列赛比分与战况 · 点击从第 1 局看起'}
+              </span>
             </span>
           </div>
         )}
