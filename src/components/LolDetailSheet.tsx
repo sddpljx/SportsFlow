@@ -505,7 +505,7 @@ function ChampionPortrait({
   const [broken, setBroken] = useState(false);
   return (
     <div
-      className={`flex h-11 w-11 items-center justify-center overflow-hidden rounded-2xl bg-zinc-900 ring-2 sm:h-12 sm:w-12 ${ringCls}`}
+      className={`flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-zinc-900 ring-2 sm:h-11 sm:w-11 ${ringCls}`}
     >
       {src && !broken ? (
         <img
@@ -687,7 +687,7 @@ function LaneMatchupRow({
   );
 
   return (
-    <div className="rounded-2xl border border-zinc-200/80 bg-white p-3 transition-colors hover:border-zinc-300/90 sm:p-4 dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="rounded-2xl border border-zinc-200/80 bg-white px-3 py-2.5 transition-colors hover:border-zinc-300/90 sm:px-3.5 sm:py-2.5 dark:border-zinc-800 dark:bg-zinc-900">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_134px_1fr] md:items-center md:gap-3.5">
         {/* Blue Player */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
@@ -1349,14 +1349,14 @@ export function LolDetailSheet({
               </div>
             )}
 
-            {/* Series Header */}
+            {/* Compact Broadcast Series Header */}
             <div
               onPointerDown={(e) => {
                 if (isMobile && !(e.target as HTMLElement).closest('button')) {
                   dragControls.start(e);
                 }
               }}
-              className="relative shrink-0 overflow-x-clip border-b border-zinc-100 px-3.5 pt-2 pb-3.5 sm:px-5 md:px-6 md:pt-5 md:pb-4 dark:border-zinc-800"
+              className="relative shrink-0 overflow-x-clip border-b border-zinc-100 px-3.5 pt-2 pb-2.5 sm:px-5 md:px-5 md:pt-3 md:pb-2.5 dark:border-zinc-800"
             >
               <div
                 className="pointer-events-none absolute inset-0 opacity-[0.055] dark:opacity-[0.11]"
@@ -1366,133 +1366,16 @@ export function LolDetailSheet({
                 }}
               />
 
-              {/* Top Right Actions: Share + Anti-Spoiler Toggle + Close */}
-              <div className="absolute top-2 right-3 z-20 flex items-center gap-1.5 sm:top-3.5 sm:right-4">
-                {onShareLink && (
-                  <button
-                    type="button"
-                    onClick={onShareLink}
-                    title="复制本场对局链接"
-                    className="inline-flex h-8 items-center gap-1 rounded-full bg-zinc-100 px-2.5 text-xs font-bold text-zinc-600 transition hover:bg-zinc-200 hover:text-zinc-900 sm:h-9 sm:px-3 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:text-white"
-                  >
-                    {copiedShare ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-500" />
-                        <span className="hidden sm:inline">已复制</span>
-                      </>
-                    ) : (
-                      <>
-                        <Share2 className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">分享</span>
-                      </>
-                    )}
-                  </button>
-                )}
-
-                {noSpoiler && (match.state === 'completed' || match.state === 'inProgress') && (
-                  <button
-                    type="button"
-                    onClick={() => setSpoilerRevealed((v) => !v)}
-                    className={`inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs font-bold transition sm:h-9 sm:px-3 ${
-                      isSpoilerLocked
-                        ? 'bg-violet-500/15 text-violet-700 hover:bg-violet-500/25 dark:text-violet-300'
-                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
-                    }`}
-                  >
-                    {isSpoilerLocked ? (
-                      <>
-                        <Eye className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">揭晓大比分</span>
-                      </>
-                    ) : (
-                      <>
-                        <EyeOff className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">隐藏大比分</span>
-                      </>
-                    )}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="关闭详情"
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 sm:h-9 sm:w-9 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="relative flex items-center justify-center gap-1.5 px-20 text-xs font-semibold whitespace-nowrap text-zinc-500 sm:gap-2 sm:px-28 dark:text-zinc-400">
-                <span className="shrink-0 rounded-lg bg-zinc-900 px-2 py-0.5 font-extrabold text-white sm:px-2.5 dark:bg-zinc-800 dark:text-zinc-100">
-                  {match.leagueName}
-                </span>
-                {match.blockName && (
-                  <>
-                    <span>·</span>
-                    <span className="max-w-[100px] truncate sm:max-w-none">{match.blockName}</span>
-                  </>
-                )}
-                <span>·</span>
-                <span className="shrink-0 font-bold">BO{match.bestOf}</span>
-              </div>
-
-              <div className="relative mt-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:mt-3.5 sm:grid-cols-3">
-                {/* Team A */}
-                <button
-                  type="button"
-                  disabled={!onInspectTeam || match.teamA.code === 'TBD'}
-                  onClick={() =>
-                    onInspectTeam?.({
-                      code: match.teamA.code,
-                      id: match.teamA.id,
-                      name: match.teamA.name,
-                      logo: match.teamA.logo,
-                    })
-                  }
-                  className="group flex min-w-0 flex-col items-center text-center disabled:cursor-default"
-                >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 p-2 ring-1 ring-black/10 transition group-hover:scale-105 sm:h-14 sm:w-14 sm:p-2.5 md:h-16 md:w-16 dark:bg-zinc-800 dark:ring-white/10">
-                    {match.teamA.logo && (
-                      <img
-                        src={match.teamA.logo}
-                        alt={match.teamA.code}
-                        className="h-full w-full object-contain"
-                      />
-                    )}
-                  </div>
-                  <span className="mt-1.5 text-sm font-extrabold text-zinc-900 group-hover:underline sm:mt-2 sm:text-base dark:text-white">
-                    {match.teamA.code}
+              {/* Mobile Top Meta + Actions Row */}
+              <div className="relative flex items-center justify-between gap-2 md:hidden">
+                <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
+                  <span className="shrink-0 rounded-md bg-zinc-900 px-1.5 py-0.5 font-extrabold text-white dark:bg-zinc-800 dark:text-zinc-100">
+                    {match.leagueName}
                   </span>
-                  <span className="max-w-full truncate text-[11px] font-medium text-zinc-500 sm:max-w-[140px] sm:text-xs dark:text-zinc-400">
-                    {match.teamA.name}
-                  </span>
-                </button>
-
-                <div className="flex flex-col items-center justify-center px-1">
-                  {isSpoilerLocked ? (
-                    <div className="flex items-center gap-2.5 rounded-2xl bg-violet-500/10 px-4 py-1.5 text-2xl font-black tracking-widest text-violet-600 select-none sm:text-4xl dark:bg-violet-400/15 dark:text-violet-300">
-                      <span>••</span>
-                      <span className="text-lg font-light opacity-60">:</span>
-                      <span>••</span>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2.5 sm:gap-4">
-                      <RollingNumber
-                        value={match.teamA.gameWins}
-                        className="text-3xl font-black sm:text-5xl"
-                      />
-                      <span className="text-xl font-light text-zinc-300 sm:text-2xl dark:text-zinc-600">
-                        :
-                      </span>
-                      <RollingNumber
-                        value={match.teamB.gameWins}
-                        className="text-3xl font-black sm:text-5xl"
-                      />
-                    </div>
-                  )}
+                  <span className="shrink-0 font-bold">BO{match.bestOf}</span>
+                  <span>·</span>
                   <span
-                    className={`mt-1 text-[11px] font-bold whitespace-nowrap tabular-nums sm:mt-1.5 sm:text-xs ${
+                    className={`truncate font-bold tabular-nums ${
                       isSpoilerLocked
                         ? 'text-violet-600 dark:text-violet-300'
                         : match.state === 'inProgress'
@@ -1500,46 +1383,239 @@ export function LolDetailSheet({
                         : 'text-zinc-500 dark:text-zinc-400'
                     }`}
                   >
-                    {isSpoilerLocked ? '防剧透模式 · 局数已隐藏' : match.statusText}
+                    {isSpoilerLocked ? '防剧透中' : match.statusText}
                   </span>
                 </div>
 
-                {/* Team B */}
-                <button
-                  type="button"
-                  disabled={!onInspectTeam || match.teamB.code === 'TBD'}
-                  onClick={() =>
-                    onInspectTeam?.({
-                      code: match.teamB.code,
-                      id: match.teamB.id,
-                      name: match.teamB.name,
-                      logo: match.teamB.logo,
-                    })
-                  }
-                  className="group flex min-w-0 flex-col items-center text-center disabled:cursor-default"
-                >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 p-2 ring-1 ring-black/10 transition group-hover:scale-105 sm:h-14 sm:w-14 sm:p-2.5 md:h-16 md:w-16 dark:bg-zinc-800 dark:ring-white/10">
-                    {match.teamB.logo && (
-                      <img
-                        src={match.teamB.logo}
-                        alt={match.teamB.code}
-                        className="h-full w-full object-contain"
-                      />
-                    )}
-                  </div>
-                  <span className="mt-1.5 text-sm font-extrabold text-zinc-900 group-hover:underline sm:mt-2 sm:text-base dark:text-white">
-                    {match.teamB.code}
-                  </span>
-                  <span className="max-w-full truncate text-[11px] font-medium text-zinc-500 sm:max-w-[140px] sm:text-xs dark:text-zinc-400">
-                    {match.teamB.name}
-                  </span>
-                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  {onShareLink && (
+                    <button
+                      type="button"
+                      onClick={onShareLink}
+                      title="复制本场对局链接"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-zinc-100 text-zinc-600 transition hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300"
+                    >
+                      {copiedShare ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      ) : (
+                        <Share2 className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  )}
+
+                  {noSpoiler && (match.state === 'completed' || match.state === 'inProgress') && (
+                    <button
+                      type="button"
+                      onClick={() => setSpoilerRevealed((v) => !v)}
+                      className={`inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] font-bold transition ${
+                        isSpoilerLocked
+                          ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
+                          : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
+                      }`}
+                    >
+                      {isSpoilerLocked ? (
+                        <Eye className="h-3.5 w-3.5" />
+                      ) : (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="关闭详情"
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-400"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
 
-              {/* Game Number Switcher + 4 Sub-View Tabs */}
-              <div className="relative mt-3 flex flex-col gap-2 sm:mt-4 lg:flex-row lg:items-center lg:justify-between">
+              {/* Single-Line Broadcast Scoreboard Bar (Desktop 3-col: Meta | Matchup | Actions) */}
+              <div className="relative mt-1.5 md:mt-0 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-3">
+                {/* Desktop Left: League + Stage + BO + Status */}
+                <div className="hidden min-w-0 items-center gap-1.5 text-xs font-semibold text-zinc-500 md:flex dark:text-zinc-400">
+                  <span className="shrink-0 rounded-lg bg-zinc-900 px-2 py-0.5 font-extrabold text-white dark:bg-zinc-800 dark:text-zinc-100">
+                    {match.leagueName}
+                  </span>
+                  {match.blockName && (
+                    <span className="max-w-[96px] truncate lg:max-w-[140px]">
+                      {match.blockName}
+                    </span>
+                  )}
+                  <span className="shrink-0 rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                    BO{match.bestOf}
+                  </span>
+                  <span
+                    className={`shrink-0 text-[11px] font-bold tabular-nums ${
+                      isSpoilerLocked
+                        ? 'text-violet-600 dark:text-violet-300'
+                        : match.state === 'inProgress'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-zinc-400 dark:text-zinc-500'
+                    }`}
+                  >
+                    {isSpoilerLocked ? '局数已藏' : match.statusText}
+                  </span>
+                </div>
+
+                {/* Center Horizontal Matchup: [Team A + Logo]  1 : 3  [Logo + Team B] */}
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 sm:gap-4 md:flex md:justify-center">
+                  {/* Team A */}
+                  <button
+                    type="button"
+                    disabled={!onInspectTeam || match.teamA.code === 'TBD'}
+                    onClick={() =>
+                      onInspectTeam?.({
+                        code: match.teamA.code,
+                        id: match.teamA.id,
+                        name: match.teamA.name,
+                        logo: match.teamA.logo,
+                      })
+                    }
+                    className="group flex min-w-0 items-center justify-end gap-2.5 text-right disabled:cursor-default"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold leading-tight text-zinc-900 group-hover:underline sm:text-base dark:text-white">
+                        {match.teamA.code}
+                      </div>
+                      <div className="hidden max-w-[115px] truncate text-[11px] font-medium text-zinc-400 sm:block dark:text-zinc-500">
+                        {match.teamA.name}
+                      </div>
+                    </div>
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 p-1.5 ring-1 ring-black/10 transition group-hover:scale-105 sm:h-10 sm:w-10 dark:bg-zinc-800 dark:ring-white/10">
+                      {match.teamA.logo && (
+                        <img
+                          src={match.teamA.logo}
+                          alt={match.teamA.code}
+                          className="h-full w-full object-contain"
+                        />
+                      )}
+                    </div>
+                  </button>
+
+                  {/* Score */}
+                  <div className="flex items-center justify-center px-1">
+                    {isSpoilerLocked ? (
+                      <div className="flex items-center gap-1.5 rounded-xl bg-violet-500/10 px-3 py-1 text-lg font-black tracking-widest text-violet-600 select-none sm:text-xl dark:bg-violet-400/15 dark:text-violet-300">
+                        <span>••</span>
+                        <span className="text-sm font-light opacity-60">:</span>
+                        <span>••</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 sm:gap-2.5">
+                        <RollingNumber
+                          value={match.teamA.gameWins}
+                          className="text-2xl font-black leading-none sm:text-3xl"
+                        />
+                        <span className="text-base font-light text-zinc-300 sm:text-lg dark:text-zinc-600">
+                          :
+                        </span>
+                        <RollingNumber
+                          value={match.teamB.gameWins}
+                          className="text-2xl font-black leading-none sm:text-3xl"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Team B */}
+                  <button
+                    type="button"
+                    disabled={!onInspectTeam || match.teamB.code === 'TBD'}
+                    onClick={() =>
+                      onInspectTeam?.({
+                        code: match.teamB.code,
+                        id: match.teamB.id,
+                        name: match.teamB.name,
+                        logo: match.teamB.logo,
+                      })
+                    }
+                    className="group flex min-w-0 items-center justify-start gap-2.5 text-left disabled:cursor-default"
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 p-1.5 ring-1 ring-black/10 transition group-hover:scale-105 sm:h-10 sm:w-10 dark:bg-zinc-800 dark:ring-white/10">
+                      {match.teamB.logo && (
+                        <img
+                          src={match.teamB.logo}
+                          alt={match.teamB.code}
+                          className="h-full w-full object-contain"
+                        />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold leading-tight text-zinc-900 group-hover:underline sm:text-base dark:text-white">
+                        {match.teamB.code}
+                      </div>
+                      <div className="hidden max-w-[115px] truncate text-[11px] font-medium text-zinc-400 sm:block dark:text-zinc-500">
+                        {match.teamB.name}
+                      </div>
+                    </div>
+                  </button>
+                </div>
+
+                {/* Desktop Right Actions */}
+                <div className="hidden items-center justify-end gap-1.5 md:flex">
+                  {onShareLink && (
+                    <button
+                      type="button"
+                      onClick={onShareLink}
+                      title="复制本场对局链接"
+                      className="inline-flex h-8 items-center gap-1 rounded-full bg-zinc-100 px-2.5 text-xs font-bold text-zinc-600 transition hover:bg-zinc-200 hover:text-zinc-900 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:text-white"
+                    >
+                      {copiedShare ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          <span>已复制</span>
+                        </>
+                      ) : (
+                        <>
+                          <Share2 className="h-3.5 w-3.5" />
+                          <span>分享</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  {noSpoiler && (match.state === 'completed' || match.state === 'inProgress') && (
+                    <button
+                      type="button"
+                      onClick={() => setSpoilerRevealed((v) => !v)}
+                      className={`inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs font-bold transition ${
+                        isSpoilerLocked
+                          ? 'bg-violet-500/15 text-violet-700 hover:bg-violet-500/25 dark:text-violet-300'
+                          : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                      }`}
+                    >
+                      {isSpoilerLocked ? (
+                        <>
+                          <Eye className="h-3.5 w-3.5" />
+                          <span className="hidden lg:inline">揭晓比分</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="h-3.5 w-3.5" />
+                          <span className="hidden lg:inline">隐藏比分</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="关闭详情"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Compact Game Number Switcher + 4 Sub-View Tabs */}
+              <div className="relative mt-2 flex flex-col gap-1.5 sm:mt-2.5 lg:flex-row lg:items-center lg:justify-between">
                 {totalSlots > 0 && (
-                  <div className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto rounded-2xl bg-zinc-100 p-1 lg:w-auto dark:bg-zinc-800">
+                  <div className="no-scrollbar flex w-full items-center gap-0.5 overflow-x-auto rounded-xl bg-zinc-100 p-0.5 lg:w-auto dark:bg-zinc-800">
                     {Array.from({ length: totalSlots }).map((_, idx) => {
                       const num = idx + 1;
                       const nav = detail?.gamesNav?.find((g) => g.number === num);
@@ -1553,7 +1629,7 @@ export function LolDetailSheet({
                           type="button"
                           disabled={!clickable}
                           onClick={() => onSelectGameNum(num)}
-                          className={`relative flex-1 rounded-xl px-2.5 py-1 text-center text-xs font-bold whitespace-nowrap transition-colors lg:flex-none lg:px-3.5 lg:py-1.5 lg:text-[13px] ${
+                          className={`relative flex-1 rounded-lg px-2.5 py-1 text-center text-xs font-bold whitespace-nowrap transition-colors lg:flex-none lg:px-3 ${
                             active
                               ? 'text-zinc-900 dark:text-white'
                               : clickable
@@ -1565,7 +1641,7 @@ export function LolDetailSheet({
                             <motion.div
                               layoutId="lol-game-num-tab"
                               transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-                              className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
+                              className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
                             />
                           )}
                           <span className="relative z-10">第 {num} 局</span>
@@ -1575,7 +1651,7 @@ export function LolDetailSheet({
                   </div>
                 )}
 
-                <div className="grid w-full grid-cols-4 rounded-2xl bg-zinc-100 p-1 lg:inline-flex lg:w-auto dark:bg-zinc-800">
+                <div className="grid w-full grid-cols-4 rounded-xl bg-zinc-100 p-0.5 lg:inline-flex lg:w-auto dark:bg-zinc-800">
                   {[
                     { id: 'lanes' as const, label: '分路对位', icon: Swords },
                     { id: 'radar' as const, label: '选手六维', icon: Hexagon },
@@ -1589,7 +1665,7 @@ export function LolDetailSheet({
                         key={item.id}
                         type="button"
                         onClick={() => setTab(item.id)}
-                        className={`relative flex items-center justify-center gap-1 rounded-xl px-2 py-1 text-xs font-bold whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-[13px] ${
+                        className={`relative flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-xs font-bold whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3 ${
                           active
                             ? 'text-zinc-900 dark:text-white'
                             : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -1599,7 +1675,7 @@ export function LolDetailSheet({
                           <motion.div
                             layoutId="lol-detail-view-tab"
                             transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-                            className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
+                            className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
                           />
                         )}
                         <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />
@@ -1612,7 +1688,7 @@ export function LolDetailSheet({
             </div>
 
             {/* Body */}
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 md:p-6">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-3 md:px-5 md:py-3.5">
               {loading && !activeGame && currentNavItem?.state !== 'unneeded' ? (
                 <div className="space-y-3 py-4">
                   {Array.from({ length: 5 }).map((_, i) => (
@@ -1657,9 +1733,9 @@ export function LolDetailSheet({
                   该小局尚未开始或暂无官方实时帧数据
                 </div>
               ) : (
-                <div className="space-y-3.5 sm:space-y-4">
+                <div className="space-y-2.5 sm:space-y-3">
                   {/* Blue vs Red Game Header Strip + VOD Timestamp Jump + Dragon Sequence */}
-                  <div className="space-y-2.5 rounded-2xl bg-zinc-100/85 px-3.5 py-3 text-xs tabular-nums sm:px-4 dark:bg-zinc-800/75">
+                  <div className="space-y-1.5 rounded-2xl bg-zinc-100/85 px-3 py-2 text-xs tabular-nums sm:px-3.5 dark:bg-zinc-800/75">
                     <div className="space-y-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5 sm:space-y-0 sm:text-[13px]">
                       <div className="flex items-center justify-between gap-2 sm:justify-start sm:gap-3">
                         <span className="rounded-lg bg-sky-500/15 px-2 py-0.5 text-xs font-extrabold whitespace-nowrap text-sky-700 sm:px-2.5 sm:py-1 dark:text-sky-300">
@@ -1718,7 +1794,7 @@ export function LolDetailSheet({
                     {/* Elemental Dragon Souls Strip */}
                     {(activeGame.blueTeam.dragons.length > 0 ||
                       activeGame.redTeam.dragons.length > 0) && (
-                      <div className="flex flex-col gap-1.5 border-t border-zinc-200/65 pt-2 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-700/65">
+                      <div className="flex flex-col gap-1 border-t border-zinc-200/65 pt-1.5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-700/65">
                         <DragonSoulPills
                           dragons={activeGame.blueTeam.dragons}
                           align="left"
@@ -1735,7 +1811,7 @@ export function LolDetailSheet({
                   </div>
 
                   {tab === 'lanes' ? (
-                    <div className="space-y-3">
+                    <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-1 px-1 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
                         <span>点击选手名看近期状态 · 点击「符文」展开基石与 1–18 级加点</span>
                         <span>悬停装备或符文查看中文属性</span>
