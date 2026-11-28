@@ -875,6 +875,7 @@ export function SoccerDetailSheet({
                           :
                         </span>
                         <RollingNumber
+                          badgeSide="right"
                           value={match.away.score}
                           className="text-3xl font-black text-zinc-950 sm:text-4xl dark:text-white"
                         />

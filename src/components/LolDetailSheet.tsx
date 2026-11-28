@@ -1513,6 +1513,7 @@ export function LolDetailSheet({
                           :
                         </span>
                         <RollingNumber
+                          badgeSide="right"
                           value={match.teamB.gameWins}
                           className="text-2xl font-black leading-none sm:text-3xl"
                         />

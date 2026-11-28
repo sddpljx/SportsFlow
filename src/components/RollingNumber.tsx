@@ -17,6 +17,7 @@ interface RollingNumberProps {
   className?: string;
   placeholder?: string;
   showDeltaBadge?: boolean;
+  badgeSide?: 'left' | 'right';
   variant?: ScoreFlashVariant;
 }
 
@@ -49,6 +50,7 @@ export function RollingNumber({
   className = '',
   placeholder = '—',
   showDeltaBadge = true,
+  badgeSide = 'left',
   variant = 'auto',
 }: RollingNumberProps) {
   const prevRef = useRef<number | null>(value);
@@ -101,15 +103,20 @@ export function RollingNumber({
     ? 'bg-emerald-500/14 text-emerald-600 dark:bg-emerald-400/18 dark:text-emerald-300'
     : 'bg-sky-500/12 text-sky-600 dark:bg-sky-400/16 dark:text-sky-300';
 
+  const sidePosCls =
+    badgeSide === 'right' ? 'left-[calc(100%+2px)]' : 'right-[calc(100%+2px)]';
+
   const badgeCls = isDeepThree
-    ? '-left-12 -top-1 -skew-x-8 bg-gradient-to-r from-violet-600 via-fuchsia-500 to-amber-500 px-2 py-0.5 text-white shadow-md shadow-fuchsia-500/35'
+    ? `${sidePosCls} -top-1 -skew-x-8 bg-gradient-to-r from-violet-600 via-fuchsia-500 to-amber-500 px-2 py-0.5 text-white shadow-md shadow-fuchsia-500/35`
     : isThree
-    ? '-left-12 -top-1 -skew-x-8 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 px-2 py-0.5 text-white shadow-md shadow-orange-500/35'
+    ? `${sidePosCls} -top-1 -skew-x-8 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 px-2 py-0.5 text-white shadow-md shadow-orange-500/35`
     : isDunk
-    ? '-left-11 -top-0.5 -skew-x-6 bg-gradient-to-r from-orange-500 to-rose-500 px-2 py-0.5 text-white shadow-sm shadow-orange-500/30'
+    ? `${sidePosCls} -top-0.5 -skew-x-6 bg-gradient-to-r from-orange-500 to-rose-500 px-2 py-0.5 text-white shadow-sm shadow-orange-500/30`
     : kind === 'two'
-    ? '-left-9 top-0 bg-emerald-500/16 px-2 py-0.5 text-emerald-600 ring-1 ring-inset ring-emerald-500/30 dark:bg-emerald-400/20 dark:text-emerald-300'
-    : '-left-8 top-0 bg-sky-500/14 px-1.5 py-0.5 text-sky-600 ring-1 ring-inset ring-sky-500/28 dark:bg-sky-400/18 dark:text-sky-300';
+    ? `${sidePosCls} top-0 bg-emerald-500/16 px-2 py-0.5 text-emerald-600 ring-1 ring-inset ring-emerald-500/30 dark:bg-emerald-400/20 dark:text-emerald-300`
+    : `${sidePosCls} top-0 bg-sky-500/14 px-1.5 py-0.5 text-sky-600 ring-1 ring-inset ring-sky-500/28 dark:bg-sky-400/18 dark:text-sky-300`;
+
+  const tiltSign = badgeSide === 'right' ? 1 : -1;
 
   return (
     <span className={`score-display relative inline-flex items-center tabular-nums ${className}`}>
@@ -167,14 +174,19 @@ export function RollingNumber({
             key={`badge-${burstNonce}-${value}`}
             initial={
               isThree
-                ? { opacity: 0, y: 6, scale: 0.4, rotate: -10 }
+                ? { opacity: 0, y: 6, scale: 0.4, rotate: 10 * tiltSign }
                 : isDunk
                 ? { opacity: 0, y: -18, scale: 0.6 }
                 : { opacity: 0, y: 6, scale: 0.75 }
             }
             animate={
               isThree
-                ? { opacity: 1, y: -15, scale: [0.4, 1.24, 1], rotate: [-10, 3, 0] }
+                ? {
+                    opacity: 1,
+                    y: -15,
+                    scale: [0.4, 1.24, 1],
+                    rotate: [10 * tiltSign, -3 * tiltSign, 0],
+                  }
                 : isDunk
                 ? { opacity: 1, y: [-18, -11, -13], scale: [0.6, 1.18, 1] }
                 : { opacity: 1, y: -13, scale: 1 }

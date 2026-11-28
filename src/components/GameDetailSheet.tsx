@@ -1052,6 +1052,7 @@ export function GameDetailSheet({
                           :
                         </span>
                         <RollingNumber
+                          badgeSide="right"
                           value={
                             isSpoilerLocked
                               ? activeReplay
