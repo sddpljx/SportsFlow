@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronRight, Eye, EyeOff, Star, Swords, Zap } from 'lucide-react';
-import type { LolMatchCardData, LolTeamSide } from '../types/lol';
+import type { LolMatchCardData, LolTeamHubSeed, LolTeamSide } from '../types/lol';
 import type { FavoriteTeam } from '../types/user';
 import { RollingNumber } from './RollingNumber';
 
@@ -11,6 +11,7 @@ interface LolMatchCardProps {
   onSelect: (match: LolMatchCardData) => void;
   isFavoriteTeam?: (teamKey: string) => boolean;
   onToggleFavorite?: (team: FavoriteTeam) => void;
+  onInspectTeam?: (seed: LolTeamHubSeed) => void;
 }
 
 function formatGoldK(gold: number): string {
@@ -41,6 +42,7 @@ function LolTeamRow({
   isScoringSide,
   isFavorite,
   onToggleFavorite,
+  onInspectTeam,
 }: {
   side: LolTeamSide;
   winsNeeded: number;
@@ -51,6 +53,7 @@ function LolTeamRow({
   isScoringSide: boolean;
   isFavorite: boolean;
   onToggleFavorite?: () => void;
+  onInspectTeam?: () => void;
 }) {
   const dimmed = !spoilerMasked && isCompleted && !isSeriesWinner;
 
@@ -58,7 +61,17 @@ function LolTeamRow({
     <div className="flex items-center justify-between gap-3 py-2">
       <div className="flex min-w-0 items-center gap-3.5">
         {/* Dark obsidian badge ensures white/gold Riot team PNGs always pop cleanly */}
-        <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 p-2 ring-1 ring-black/10 dark:bg-zinc-800 dark:ring-white/10">
+        <button
+          type="button"
+          disabled={!onInspectTeam || side.code === 'TBD'}
+          onClick={(e) => {
+            if (!onInspectTeam || side.code === 'TBD') return;
+            e.stopPropagation();
+            onInspectTeam();
+          }}
+          title={side.code !== 'TBD' ? `查看 ${side.code} 战队主页与首发阵容` : undefined}
+          className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 p-2 ring-1 ring-black/10 transition hover:scale-105 disabled:cursor-default disabled:hover:scale-100 dark:bg-zinc-800 dark:ring-white/10"
+        >
           {side.logo ? (
             <img
               src={side.logo}
@@ -75,19 +88,26 @@ function LolTeamRow({
               <span className="relative inline-flex h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-zinc-900" />
             </span>
           )}
-        </div>
+        </button>
 
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span
-              className={`text-base font-extrabold tracking-tight sm:text-[17px] ${
+            <button
+              type="button"
+              disabled={!onInspectTeam || side.code === 'TBD'}
+              onClick={(e) => {
+                if (!onInspectTeam || side.code === 'TBD') return;
+                e.stopPropagation();
+                onInspectTeam();
+              }}
+              className={`text-base font-extrabold tracking-tight hover:underline disabled:cursor-default disabled:no-underline sm:text-[17px] ${
                 dimmed
                   ? 'text-zinc-500 dark:text-zinc-400'
                   : 'text-zinc-900 dark:text-zinc-50'
               }`}
             >
               {side.code}
-            </span>
+            </button>
 
             {/* BO3/BO5 Series Win Bars (neutralized when spoiler-masked) */}
             {winsNeeded > 1 && (
@@ -167,6 +187,7 @@ export function LolMatchCard({
   onSelect,
   isFavoriteTeam,
   onToggleFavorite,
+  onInspectTeam,
 }: LolMatchCardProps) {
   const isLive = match.state === 'inProgress';
   const isCompleted = match.state === 'completed';
@@ -272,6 +293,17 @@ export function LolMatchCard({
             isSeriesWinner={aWon}
             isScoringSide={rift?.scoringSide === 'teamA'}
             isFavorite={aFav}
+            onInspectTeam={
+              onInspectTeam
+                ? () =>
+                    onInspectTeam({
+                      code: match.teamA.code,
+                      id: match.teamA.id,
+                      name: match.teamA.name,
+                      logo: match.teamA.logo,
+                    })
+                : undefined
+            }
             onToggleFavorite={
               onToggleFavorite
                 ? () =>
@@ -293,6 +325,17 @@ export function LolMatchCard({
             isSeriesWinner={bWon}
             isScoringSide={rift?.scoringSide === 'teamB'}
             isFavorite={bFav}
+            onInspectTeam={
+              onInspectTeam
+                ? () =>
+                    onInspectTeam({
+                      code: match.teamB.code,
+                      id: match.teamB.id,
+                      name: match.teamB.name,
+                      logo: match.teamB.logo,
+                    })
+                : undefined
+            }
             onToggleFavorite={
               onToggleFavorite
                 ? () =>

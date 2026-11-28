@@ -4,20 +4,32 @@ import type {
   LolBracketStage,
   LolBracketTeam,
   LolGameNavItem,
+  LolGameVod,
   LolGoldDiffPoint,
   LolLeagueStandingsBlock,
   LolLiveRiftOverview,
   LolMatchCardData,
   LolMatchDetailResponse,
   LolMatchState,
+  LolPlayerChampionPoolItem,
+  LolPlayerCombatStats,
   LolPlayerGameStats,
   LolPlayerItem,
+  LolPlayerRunes,
+  LolPlayerTrendGameItem,
+  LolPlayerTrendResponse,
+  LolRadarAxes,
   LolRegionFilter,
   LolRole,
+  LolRunePerkItem,
   LolScheduleResponse,
+  LolSignatureChampion,
   LolSingleGameSummary,
   LolStandingGroup,
   LolStandingsResponse,
+  LolTeamHubResponse,
+  LolTeamRosterMember,
+  LolTeamScheduleItem,
   LolTeamSide,
 } from '../../src/types/lol';
 import { apiCache } from '../cache';
@@ -66,6 +78,8 @@ const ROLE_CN: Record<LolRole, string> = {
 
 const ROLE_ORDER: LolRole[] = ['top', 'jungle', 'mid', 'bottom', 'support'];
 
+const TIER1_LEAGUES = new Set(['LPL', 'LCK', 'LEC', 'LCS', 'LTA', 'LCP', 'PCS']);
+
 const SHANGHAI_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Shanghai',
   year: 'numeric',
@@ -80,9 +94,22 @@ const SHANGHAI_TIME_FMT = new Intl.DateTimeFormat('zh-CN', {
   hour12: false,
 });
 
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
 function toHttpsUrl(url?: string): string {
   if (!url) return '';
   return url.replace(/^http:\/\//i, 'https://');
+}
+
+function stripRiotHtml(raw?: string): string {
+  if (!raw) return '';
+  return String(raw)
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 async function fetchLolGw(endpoint: string, params: Record<string, string>): Promise<any> {
@@ -119,7 +146,7 @@ async function fetchLiveStats(path: string, startingTime?: string): Promise<any 
 }
 
 // ============================================================
-// Riot Data Dragon (Latest Patch + Simplified Chinese Champions & Items)
+// Riot Data Dragon v3 (Simplified Chinese Champions, Items & Runes)
 // ============================================================
 interface DDragonDict {
   version: string;
@@ -139,20 +166,38 @@ interface DDragonDict {
       totalGold?: number;
     }
   >;
+  runeStyles: Record<
+    number,
+    {
+      id: number;
+      nameCn: string;
+      iconUrl: string;
+    }
+  >;
+  runes: Record<
+    number,
+    {
+      id: number;
+      nameCn: string;
+      descCn?: string;
+      iconUrl: string;
+    }
+  >;
 }
 
 async function getDDragonDict(): Promise<DDragonDict> {
   const { data } = await apiCache.getOrFetch(
-    'lol:ddragon:zh_CN:v2',
+    'lol:ddragon:zh_CN:v3',
     12 * 3600_000,
     async () => {
       const verRes = await fetch('https://ddragon.leagueoflegends.com/api/versions.json');
       const versions: string[] = verRes.ok ? await verRes.json() : ['16.23.1'];
       const version = versions[0] || '16.23.1';
 
-      const [champRes, itemRes] = await Promise.all([
+      const [champRes, itemRes, runeRes] = await Promise.all([
         fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/zh_CN/champion.json`),
         fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/zh_CN/item.json`),
+        fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/zh_CN/runesReforged.json`),
       ]);
 
       const champJson: any = champRes.ok ? await champRes.json() : { data: {} };
@@ -177,9 +222,9 @@ async function getDDragonDict(): Promise<DDragonDict> {
         const idNum = Number(idStr);
         if (!Number.isFinite(idNum)) continue;
         const it = rawItems[idStr];
-        const nameCn = String(it?.name || '').replace(/<[^>]+>/g, '').trim();
+        const nameCn = stripRiotHtml(it?.name);
         if (!nameCn) continue;
-        const plain = String(it?.plaintext || '').replace(/<[^>]+>/g, '').trim();
+        const plain = stripRiotHtml(it?.plaintext);
         const totalGold = Number(it?.gold?.total || 0);
         items[idNum] = {
           nameCn,
@@ -188,11 +233,199 @@ async function getDDragonDict(): Promise<DDragonDict> {
         };
       }
 
-      return { version, champions, items };
+      const rawRunes: any[] = runeRes.ok ? await runeRes.json() : [];
+      const runeStyles: DDragonDict['runeStyles'] = {};
+      const runes: DDragonDict['runes'] = {};
+
+      for (const tree of Array.isArray(rawRunes) ? rawRunes : []) {
+        const styleId = Number(tree?.id);
+        if (Number.isFinite(styleId) && tree?.name) {
+          runeStyles[styleId] = {
+            id: styleId,
+            nameCn: stripRiotHtml(tree.name),
+            iconUrl: tree.icon
+              ? `https://ddragon.leagueoflegends.com/cdn/img/${tree.icon}`
+              : '',
+          };
+        }
+        for (const slot of Array.isArray(tree?.slots) ? tree.slots : []) {
+          for (const rk of Array.isArray(slot?.runes) ? slot.runes : []) {
+            const rid = Number(rk?.id);
+            if (!Number.isFinite(rid) || !rk?.name) continue;
+            runes[rid] = {
+              id: rid,
+              nameCn: stripRiotHtml(rk.name),
+              descCn: stripRiotHtml(rk.shortDesc || rk.longDesc) || undefined,
+              iconUrl: rk.icon
+                ? `https://ddragon.leagueoflegends.com/cdn/img/${rk.icon}`
+                : '',
+            };
+          }
+        }
+      }
+
+      return { version, champions, items, runeStyles, runes };
     },
     48 * 3600_000
   );
   return data;
+}
+
+// ============================================================
+// Global Riot Esports Team & Player Headshot Directory
+// ============================================================
+interface RiotRosterPlayerMeta {
+  id: string;
+  summonerName: string;
+  fullName?: string;
+  headshot?: string;
+  role: LolRole;
+}
+
+interface RiotTeamDirEntry {
+  id: string;
+  slug: string;
+  code: string;
+  name: string;
+  logo: string;
+  leagueName: string;
+  regionCn?: string;
+  players: RiotRosterPlayerMeta[];
+  qualityScore: number;
+}
+
+interface RiotTeamsDirectory {
+  playerHeadshotById: Record<string, string>;
+  playerFullNameById: Record<string, string>;
+  playerHeadshotByName: Record<string, string>;
+  teamsById: Record<string, RiotTeamDirEntry>;
+  teamsByCode: Record<string, RiotTeamDirEntry>;
+}
+
+function isRealHeadshot(url?: string): boolean {
+  if (!url) return false;
+  const lower = url.toLowerCase();
+  return (
+    !lower.includes('default-headshot') &&
+    !lower.includes('placeholder') &&
+    !lower.endsWith('/default.png')
+  );
+}
+
+async function getTeamsDirectory(): Promise<RiotTeamsDirectory> {
+  try {
+    const { data } = await apiCache.getOrFetch(
+      'lol:teams:dir:v1',
+      6 * 3600_000,
+      async () => {
+        const json = await fetchLolGw('getTeams', {});
+        const rawTeams: any[] = Array.isArray(json?.data?.teams) ? json.data.teams : [];
+
+        const playerHeadshotById: Record<string, string> = {};
+        const playerFullNameById: Record<string, string> = {};
+        const playerHeadshotByName: Record<string, string> = {};
+        const playerNamePriority: Record<string, number> = {};
+        const teamsById: Record<string, RiotTeamDirEntry> = {};
+        const teamsByCode: Record<string, RiotTeamDirEntry> = {};
+
+        for (const t of rawTeams) {
+          const tid = String(t?.id || '');
+          const code = String(t?.code || '').trim().toUpperCase();
+          if (!tid || !code || code === 'TBD') continue;
+
+          const leagueName = String(t?.homeLeague?.name || '');
+          const regionCn = t?.homeLeague?.region ? String(t.homeLeague.region) : undefined;
+          const isActive = t?.status === 'active';
+          const isTier1 = TIER1_LEAGUES.has(leagueName.toUpperCase());
+          const rawPlayers: any[] = Array.isArray(t?.players) ? t.players : [];
+
+          let headshotCount = 0;
+          const players: RiotRosterPlayerMeta[] = [];
+
+          for (const rp of rawPlayers) {
+            const pid = String(rp?.id || '');
+            const sName = String(rp?.summonerName || '').trim();
+            if (!sName) continue;
+            const rawImg = toHttpsUrl(rp?.image);
+            const headshot = isRealHeadshot(rawImg) ? rawImg : undefined;
+            if (headshot) headshotCount += 1;
+
+            const first = String(rp?.firstName || '').trim();
+            const last = String(rp?.lastName || '').trim();
+            const fullName = [first, last].filter(Boolean).join(' ') || undefined;
+            const roleRaw = String(rp?.role || '').toLowerCase();
+            const role: LolRole = ROLE_ORDER.includes(roleRaw as LolRole)
+              ? (roleRaw as LolRole)
+              : 'mid';
+
+            if (pid && headshot) {
+              playerHeadshotById[pid] = headshot;
+            }
+            if (pid && fullName) {
+              playerFullNameById[pid] = fullName;
+            }
+
+            const nameKey = sName.toLowerCase();
+            const prio = (isTier1 ? 10 : 0) + (isActive ? 5 : 0) + (headshot ? 2 : 0);
+            if (headshot && prio >= (playerNamePriority[nameKey] ?? -1)) {
+              playerHeadshotByName[nameKey] = headshot;
+              playerNamePriority[nameKey] = prio;
+            }
+
+            players.push({
+              id: pid || `${code}-${sName}`,
+              summonerName: sName,
+              fullName,
+              headshot,
+              role,
+            });
+          }
+
+          const qualityScore =
+            (isActive ? 100 : 0) +
+            (isTier1 ? 60 : 0) +
+            Math.min(25, players.length * 2) +
+            Math.min(20, headshotCount * 3);
+
+          const entry: RiotTeamDirEntry = {
+            id: tid,
+            slug: String(t?.slug || code.toLowerCase()),
+            code,
+            name: String(t?.name || code),
+            logo: toHttpsUrl(t?.image),
+            leagueName,
+            regionCn,
+            players,
+            qualityScore,
+          };
+
+          teamsById[tid] = entry;
+          const prev = teamsByCode[code];
+          if (!prev || entry.qualityScore > prev.qualityScore) {
+            teamsByCode[code] = entry;
+          }
+        }
+
+        return {
+          playerHeadshotById,
+          playerFullNameById,
+          playerHeadshotByName,
+          teamsById,
+          teamsByCode,
+        };
+      },
+      48 * 3600_000
+    );
+    return data;
+  } catch {
+    return {
+      playerHeadshotById: {},
+      playerFullNameById: {},
+      playerHeadshotByName: {},
+      teamsById: {},
+      teamsByCode: {},
+    };
+  }
 }
 
 function resolveChampion(dd: DDragonDict, championId: string) {
@@ -213,6 +446,355 @@ function cleanSummonerName(rawSummoner: string): string {
 function roundTo10SecIso(ms: number): string {
   const rounded = Math.floor(ms / 10_000) * 10_000;
   return new Date(rounded).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+// ============================================================
+// Role-Calibrated 6-Axis Hexagon Radar & Match Rating Engine
+// ============================================================
+interface RadarCalcInput {
+  role: LolRole;
+  kills: number;
+  deaths: number;
+  assists: number;
+  gpm: number;
+  cspm: number;
+  damageShare: number; // 0..100
+  damageConversion: number; // e.g. 125
+  killParticipation: number; // 0..100
+  visionPerMin: number;
+  laneGoldDiff: number; // @15m gold diff if available, else scaled final lane diff
+  laneCsDiff: number;
+  laneLevelDiff: number;
+  durMin: number;
+  wonGame?: boolean;
+}
+
+export function computePlayerRadarAndRating(inp: RadarCalcInput): {
+  radarAxes: LolRadarAxes;
+  rating: number;
+} {
+  const {
+    role,
+    kills,
+    deaths,
+    assists,
+    gpm,
+    cspm,
+    damageShare,
+    damageConversion,
+    killParticipation,
+    visionPerMin,
+    laneGoldDiff,
+    laneCsDiff,
+    laneLevelDiff,
+    durMin,
+    wonGame,
+  } = inp;
+
+  // 1. 输出转化 (Output & Damage Conversion)
+  const dmgTargetByRole: Record<LolRole, number> = {
+    bottom: 29,
+    mid: 27,
+    top: 23,
+    jungle: 17,
+    support: 9.5,
+  };
+  const dmgRatio = damageShare / dmgTargetByRole[role];
+  const convScore =
+    role === 'support'
+      ? clamp(48 + damageShare * 3.1 + assists * 1.2, 20, 96)
+      : clamp(24 + dmgRatio * 52 + (damageConversion - 100) * 0.28, 16, 100);
+  const axOutput = Math.round(
+    damageShare > 0
+      ? convScore
+      : clamp(35 + (kills * 3.5 + assists * 1.4) / Math.max(1, durMin / 25), 20, 92)
+  );
+
+  // 2. 团战参团 (Teamfight Participation)
+  const kpTarget = role === 'support' || role === 'jungle' ? 72 : 64;
+  const axTeamfight = Math.round(
+    killParticipation > 0
+      ? clamp(20 + (killParticipation / kpTarget) * 60, 16, 100)
+      : clamp(35 + (kills + assists) * 4.2, 18, 95)
+  );
+
+  // 3. 生存KDA (Survival & KDA Control)
+  const kdaRaw = (kills + assists) / Math.max(1, deaths);
+  const deathlessBonus = deaths === 0 && kills + assists >= 3 ? 12 : 0;
+  const highDeathPenalty = Math.max(0, deaths - 4) * 4.5;
+  const axSurvival = Math.round(
+    clamp(26 + Math.sqrt(kdaRaw) * 24 + deathlessBonus - highDeathPenalty, 15, 100)
+  );
+
+  // 4. 发育效率 (Farming / Economy Pace)
+  let axFarming: number;
+  if (role === 'support') {
+    const gpmScore = (gpm / 265) * 68;
+    const utilPace = ((assists + kills * 1.2) / Math.max(10, durMin)) * 55;
+    axFarming = Math.round(clamp(18 + gpmScore * 0.65 + utilPace * 0.45, 22, 98));
+  } else if (role === 'jungle') {
+    const gpmRatio = gpm / 365;
+    const cspmRatio = cspm / 6.3;
+    axFarming = Math.round(clamp(16 + gpmRatio * 46 + cspmRatio * 24, 18, 100));
+  } else {
+    const gpmBench = role === 'top' ? 410 : 435;
+    const cspmBench = role === 'top' ? 8.3 : 9.0;
+    const gpmRatio = gpm / gpmBench;
+    const cspmRatio = cspm / cspmBench;
+    axFarming = Math.round(clamp(14 + gpmRatio * 46 + cspmRatio * 26, 18, 100));
+  }
+
+  // 5. 对线压制 (Laning Dominance @15m / Counterpart Delta)
+  const goldSwingNorm = (laneGoldDiff / 1600) * 34;
+  const csSwingNorm = role === 'support' ? 0 : (laneCsDiff / 25) * 8;
+  const lvlSwingNorm = laneLevelDiff * 4;
+  const axLaning = Math.round(clamp(58 + goldSwingNorm + csSwingNorm + lvlSwingNorm, 16, 99));
+
+  // 6. 视野控制 (Vision Control)
+  const visBenchByRole: Record<LolRole, number> = {
+    support: 2.35,
+    jungle: 1.15,
+    mid: 0.78,
+    top: 0.68,
+    bottom: 0.72,
+  };
+  const axVision =
+    visionPerMin > 0
+      ? Math.round(clamp(22 + (visionPerMin / visBenchByRole[role]) * 60, 18, 100))
+      : 52;
+
+  const radarAxes: LolRadarAxes = [
+    axOutput,
+    axTeamfight,
+    axSurvival,
+    axFarming,
+    axLaning,
+    axVision,
+  ];
+
+  // Role-weighted match rating (4.2 .. 9.9)
+  const composite =
+    role === 'support'
+      ? 0.1 * axOutput +
+        0.26 * axTeamfight +
+        0.22 * axSurvival +
+        0.1 * axFarming +
+        0.12 * axLaning +
+        0.2 * axVision
+      : role === 'jungle'
+      ? 0.18 * axOutput +
+        0.25 * axTeamfight +
+        0.22 * axSurvival +
+        0.13 * axFarming +
+        0.11 * axLaning +
+        0.11 * axVision
+      : 0.25 * axOutput +
+        0.18 * axTeamfight +
+        0.22 * axSurvival +
+        0.15 * axFarming +
+        0.13 * axLaning +
+        0.07 * axVision;
+
+  const winAdj = wonGame === true ? 0.48 : wonGame === false ? -0.18 : 0.12;
+  const rawRating = 4.15 + (composite / 100) * 5.35 + winAdj;
+  const rating = Math.round(clamp(rawRating, 4.2, 9.9) * 10) / 10;
+
+  return { radarAxes, rating };
+}
+
+function finalizeGameWinnerAndMvp(
+  summary: LolSingleGameSummary,
+  forcedWinnerSide?: 'blue' | 'red'
+): LolSingleGameSummary {
+  const b = summary.blueTeam;
+  const r = summary.redTeam;
+
+  let winnerSide: 'blue' | 'red' | undefined = forcedWinnerSide ?? summary.winnerSide;
+  if (!winnerSide && summary.state === 'completed') {
+    const bScore =
+      b.inhibitors * 4.5 +
+      b.towers * 1.5 +
+      (b.totalGold - r.totalGold) / 2200 +
+      (b.totalKills - r.totalKills) * 0.25;
+    const rScore =
+      r.inhibitors * 4.5 +
+      r.towers * 1.5 +
+      (r.totalGold - b.totalGold) / 2200 +
+      (r.totalKills - b.totalKills) * 0.25;
+    winnerSide = bScore >= rScore ? 'blue' : 'red';
+  }
+
+  const durMin = Math.max(1, summary.durationMinutes || 30);
+
+  const recomputeSide = (
+    players: LolPlayerGameStats[],
+    oppPlayers: LolPlayerGameStats[],
+    side: 'blue' | 'red'
+  ): LolPlayerGameStats[] => {
+    const won =
+      summary.state === 'completed' && winnerSide ? winnerSide === side : undefined;
+
+    return players.map((p, idx) => {
+      const opp = oppPlayers[idx];
+      const laneGoldDiff =
+        typeof p.goldDiffAt15 === 'number'
+          ? p.goldDiffAt15
+          : opp
+          ? Math.round((p.totalGold - opp.totalGold) * 0.45)
+          : 0;
+      const laneCsDiff =
+        typeof p.csDiffAt15 === 'number'
+          ? p.csDiffAt15
+          : opp
+          ? Math.round((p.creepScore - opp.creepScore) * 0.45)
+          : 0;
+      const laneLevelDiff =
+        typeof p.levelDiffAt15 === 'number'
+          ? p.levelDiffAt15
+          : opp
+          ? p.level - opp.level
+          : 0;
+
+      const { radarAxes, rating } = computePlayerRadarAndRating({
+        role: p.role,
+        kills: p.kills,
+        deaths: p.deaths,
+        assists: p.assists,
+        gpm: p.gpm,
+        cspm: p.cspm,
+        damageShare: p.damageShare,
+        damageConversion: p.damageConversion,
+        killParticipation: p.killParticipation,
+        visionPerMin: p.visionPerMin,
+        laneGoldDiff,
+        laneCsDiff,
+        laneLevelDiff,
+        durMin,
+        wonGame: won,
+      });
+
+      return {
+        ...p,
+        rating,
+        radarAxes,
+        isMvp: false,
+        isSvp: false,
+      };
+    });
+  };
+
+  const nextBluePlayers = recomputeSide(b.players, r.players, 'blue');
+  const nextRedPlayers = recomputeSide(r.players, b.players, 'red');
+
+  const pickBestIdx = (arr: LolPlayerGameStats[]): number => {
+    if (arr.length === 0) return -1;
+    let best = 0;
+    let bestScore = -Infinity;
+    arr.forEach((p, idx) => {
+      const tieScore = p.rating * 100 + p.killParticipation * 0.25 + p.damageShare * 0.25;
+      if (tieScore > bestScore) {
+        bestScore = tieScore;
+        best = idx;
+      }
+    });
+    return best;
+  };
+
+  if (summary.state === 'completed' && winnerSide) {
+    const winArr = winnerSide === 'blue' ? nextBluePlayers : nextRedPlayers;
+    const loseArr = winnerSide === 'blue' ? nextRedPlayers : nextBluePlayers;
+    const mvpIdx = pickBestIdx(winArr);
+    const svpIdx = pickBestIdx(loseArr);
+    if (mvpIdx >= 0) winArr[mvpIdx] = { ...winArr[mvpIdx], isMvp: true };
+    if (svpIdx >= 0) loseArr[svpIdx] = { ...loseArr[svpIdx], isSvp: true };
+  }
+
+  return {
+    ...summary,
+    winnerSide,
+    blueTeam: { ...b, players: nextBluePlayers },
+    redTeam: { ...r, players: nextRedPlayers },
+  };
+}
+
+function extractGameVod(
+  rawVods: any[],
+  meta: { leagueName: string; teamACode: string; teamBCode: string; gameNumber: number }
+): LolGameVod {
+  const kw = `${meta.leagueName} ${meta.teamACode} vs ${meta.teamBCode} 第${meta.gameNumber}局`;
+  const bilibiliSearchUrl = `https://search.bilibili.com/all?keyword=${encodeURIComponent(kw)}`;
+
+  const vods = Array.isArray(rawVods) ? rawVods.filter((v) => v?.parameter) : [];
+  const localeRank = (loc?: string): number => {
+    const l = String(loc || '').toLowerCase();
+    if (l.startsWith('zh-cn')) return 0;
+    if (l.startsWith('zh')) return 1;
+    if (l.startsWith('en')) return 2;
+    if (l.startsWith('ko')) return 3;
+    return 4;
+  };
+  const provRank = (prov?: string): number => {
+    const p = String(prov || '').toLowerCase();
+    if (p === 'bilibili') return 0;
+    if (p === 'youtube') return 1;
+    if (p === 'twitch') return 2;
+    return 3;
+  };
+
+  const sorted = [...vods].sort((a, b) => {
+    if (provRank(a.provider) !== provRank(b.provider)) {
+      return provRank(a.provider) - provRank(b.provider);
+    }
+    return localeRank(a.locale) - localeRank(b.locale);
+  });
+
+  for (const v of sorted) {
+    const prov = String(v.provider || '').toLowerCase();
+    const param = String(v.parameter || '').trim();
+    const startSec =
+      typeof v.startMillis === 'number' && v.startMillis > 0
+        ? Math.floor(v.startMillis / 1000)
+        : undefined;
+
+    if (prov === 'youtube' && param) {
+      return {
+        provider: 'YouTube',
+        locale: String(v.locale || 'en-US'),
+        url: `https://www.youtube.com/watch?v=${encodeURIComponent(param)}${
+          startSec ? `&t=${startSec}s` : ''
+        }`,
+        startSec,
+        bilibiliSearchUrl,
+      };
+    }
+    if (prov === 'twitch' && param) {
+      return {
+        provider: 'Twitch',
+        locale: String(v.locale || ''),
+        url: `https://www.twitch.tv/videos/${encodeURIComponent(param)}${
+          startSec ? `?t=${startSec}s` : ''
+        }`,
+        startSec,
+        bilibiliSearchUrl,
+      };
+    }
+    if (prov === 'bilibili' && param) {
+      return {
+        provider: 'Bilibili',
+        locale: String(v.locale || 'zh-CN'),
+        url: `https://www.bilibili.com/video/${encodeURIComponent(param)}`,
+        startSec,
+        bilibiliSearchUrl,
+      };
+    }
+  }
+
+  return {
+    provider: 'Bilibili',
+    locale: 'zh-CN',
+    url: bilibiliSearchUrl,
+    bilibiliSearchUrl,
+  };
 }
 
 // ============================================================
@@ -320,10 +902,6 @@ async function fetchLeagueEvents(leagueIdParam: string, cacheKey: string): Promi
   return data;
 }
 
-/**
- * Enrich a genuine live ('inProgress') match card with Riot LiveStats window frames
- * so the real live card displays live kills, gold tug-of-war, objectives, and live action!
- */
 async function enrichRealLiveMatch(
   base: LolMatchCardData,
   dd: DDragonDict
@@ -421,7 +999,6 @@ async function enrichRealLiveMatch(
         const blueDragonsArr: string[] = Array.isArray(bTeam.dragons) ? bTeam.dragons : [];
         const redDragonsArr: string[] = Array.isArray(rTeam.dragons) ? rTeam.dragons : [];
 
-        // Derive live ticker action from recent window delta
         let lastAction = `第${gameNumber}局 · ${blueCode} 与 ${redCode} 峡谷实时对抗中`;
         let activeCode: string | undefined;
 
@@ -567,7 +1144,7 @@ const TEAM_STARS: Record<string, string[]> = {
   NIP: ['Shanji', 'Aki', 'Rookie', 'Photic', 'Zhuo'],
   WE: ['Cube', 'Heng', 'Karis', 'Taeyoon', 'Vampire'],
   GEN: ['Kiin', 'Canyon', 'Chovy', 'Ruler', 'Duro'],
-  T1: ['Doran', 'Oner', 'Faker', 'Gumayusi', 'Keria'],
+  T1: ['Doran', 'Oner', 'Faker', 'Peyz', 'Keria'],
   HLE: ['Zeus', 'Peanut', 'Zeka', 'Viper', 'Delight'],
   DK: ['Siwoo', 'Lucid', 'ShowMaker', 'Aiming', 'BeryL'],
   KT: ['PerfecT', 'Cuzz', 'Bdd', 'deokdam', 'Way'],
@@ -769,7 +1346,6 @@ export async function getLolSchedule(
     }
   }
 
-  // Sort: inProgress first -> unstarted ascending -> completed newest first!
   const sorted = [...list].sort((a, b) => {
     const rank = (s: LolMatchState) => (s === 'inProgress' ? 0 : s === 'unstarted' ? 1 : 2);
     if (rank(a.state) !== rank(b.state)) return rank(a.state) - rank(b.state);
@@ -802,7 +1378,6 @@ export async function getLolSchedule(
       );
     }
   } else if (!simulate) {
-    // Enrich real live ('inProgress') matches with live Rift telemetry (kills, gold, dragons, barons)!
     const realLiveIndices = finalMatches
       .map((m, idx) => (m.state === 'inProgress' ? idx : -1))
       .filter((idx) => idx >= 0)
@@ -832,12 +1407,14 @@ export async function getLolSchedule(
 }
 
 // ============================================================
-// Single Match & Per-Game 5v5 Lane Detail (Riot LiveStats + DDragon)
+// Single Match & Per-Game 5v5 Deep Telemetry (v3)
 // ============================================================
 async function fetchSingleGameScoreboard(
   gameNav: LolGameNavItem,
   teamMetaMap: Map<string, LolTeamSide>,
-  dd: DDragonDict
+  dd: DDragonDict,
+  teamsDir: RiotTeamsDirectory,
+  vodInfo?: LolGameVod
 ): Promise<LolSingleGameSummary | null> {
   if (gameNav.state === 'unstarted' || gameNav.state === 'unneeded') {
     return null;
@@ -846,10 +1423,9 @@ async function fetchSingleGameScoreboard(
   const cacheTtl = gameNav.state === 'completed' ? 600_000 : 8_000;
 
   const { data } = await apiCache.getOrFetch(
-    `lol:game:scoreboard:v2:${gameNav.gameId}`,
+    `lol:game:scoreboard:v3:${gameNav.gameId}`,
     cacheTtl,
     async () => {
-      // 1. Fetch initial window to obtain gameMetadata + game start timestamp
       const initWin = await fetchLiveStats(`window/${gameNav.gameId}`);
       if (!initWin?.gameMetadata || !Array.isArray(initWin?.frames) || initWin.frames.length === 0) {
         return null;
@@ -859,7 +1435,6 @@ async function fetchSingleGameScoreboard(
       const startIso: string = initWin.frames[0].rfc460Timestamp;
       const startMs = new Date(startIso).getTime();
 
-      // 2. Fetch end/latest window + details first so we know exact game duration!
       const targetIso =
         gameNav.state === 'completed'
           ? roundTo10SecIso(startMs + 3 * 3600 * 1000)
@@ -876,15 +1451,21 @@ async function fetchSingleGameScoreboard(
       const durSec = Math.max(0, Math.round((endMs - startMs) / 1000));
       const durMin = Math.floor(durSec / 60);
       const durRem = durSec % 60;
+      const durationMinutes = Math.max(1, Math.round((durSec / 60) * 10) / 10);
       const durationText = `${String(durMin).padStart(2, '0')}:${String(durRem).padStart(2, '0')}`;
 
-      // 3. Dynamically sample up to 10 evenly spaced timestamps across the full duration (incl. 35m-50m late games!)
+      // Sample evenly spaced timestamps across game + ALWAYS pin 15:00 for exact @15min laning stats!
       const sampleMinutes: number[] = [];
       if (durMin >= 4) {
         const stepMin = Math.max(3, Math.ceil((durMin - 1) / 10));
         for (let m = stepMin; m <= durMin - 2; m += stepMin) {
           sampleMinutes.push(m);
         }
+      }
+      const need15 = durMin >= 15 && !sampleMinutes.includes(15);
+      if (need15) {
+        sampleMinutes.push(15);
+        sampleMinutes.sort((a, b) => a - b);
       }
 
       const midWins =
@@ -896,15 +1477,90 @@ async function fetchSingleGameScoreboard(
             )
           : [];
 
+      // Locate frame closest to 15:00 (within ±90s)
+      let frameAt15: any = null;
+      if (durMin >= 15) {
+        const target15Ms = startMs + 15 * 60_000;
+        let bestDelta = Infinity;
+        const candidateWindows = [...midWins, activeWin];
+        for (const w of candidateWindows) {
+          for (const f of w?.frames || []) {
+            const fMs = Date.parse(f?.rfc460Timestamp || '');
+            if (!Number.isFinite(fMs)) continue;
+            const d = Math.abs(fMs - target15Ms);
+            if (d < bestDelta && d <= 95_000) {
+              bestDelta = d;
+              frameAt15 = f;
+            }
+          }
+        }
+      }
+
+      const at15ByPid = new Map<number, { gold: number; cs: number; level: number }>();
+      if (frameAt15) {
+        for (const p15 of [
+          ...(frameAt15.blueTeam?.participants || []),
+          ...(frameAt15.redTeam?.participants || []),
+        ]) {
+          at15ByPid.set(Number(p15.participantId), {
+            gold: Number(p15.totalGold || 0),
+            cs: Number(p15.creepScore || 0),
+            level: Number(p15.level || 1),
+          });
+        }
+      }
+
       const detFrame = endDet?.frames?.[endDet.frames.length - 1];
       const detByPid = new Map<number, any>();
       for (const dp of detFrame?.participants || []) {
         detByPid.set(Number(dp.participantId), dp);
       }
 
+      const finalBlueGold = Number(lastFrame.blueTeam?.totalGold || 0);
+      const finalRedGold = Number(lastFrame.redTeam?.totalGold || 0);
+
+      const parseRunes = (perkMeta: any): LolPlayerRunes | undefined => {
+        if (!perkMeta || !Array.isArray(perkMeta.perks) || perkMeta.perks.length === 0) {
+          return undefined;
+        }
+        const styleId = Number(perkMeta.styleId || 0);
+        const subStyleId = Number(perkMeta.subStyleId || 0);
+        const primaryStyle = dd.runeStyles[styleId];
+        const subStyle = dd.runeStyles[subStyleId];
+
+        const resolvedPerks: LolRunePerkItem[] = [];
+        for (const rawId of perkMeta.perks) {
+          const rk = dd.runes[Number(rawId)];
+          if (rk) {
+            resolvedPerks.push({
+              id: rk.id,
+              nameCn: rk.nameCn,
+              descCn: rk.descCn,
+              iconUrl: rk.iconUrl,
+            });
+          }
+        }
+
+        const keystone = resolvedPerks[0];
+        if (!keystone) return undefined;
+
+        return {
+          keystoneId: keystone.id,
+          keystoneNameCn: keystone.nameCn,
+          keystoneDescCn: keystone.descCn,
+          keystoneIcon: keystone.iconUrl,
+          primaryStyleNameCn: primaryStyle?.nameCn || '主系',
+          primaryStyleIcon: primaryStyle?.iconUrl || '',
+          subStyleNameCn: subStyle?.nameCn,
+          subStyleIcon: subStyle?.iconUrl,
+          perks: resolvedPerks,
+        };
+      };
+
       const buildPlayers = (
         metaParticipants: any[],
-        frameParticipants: any[]
+        frameParticipants: any[],
+        teamTotalGold: number
       ): LolPlayerGameStats[] => {
         const frameByPid = new Map<number, any>();
         for (const fp of frameParticipants || []) {
@@ -913,12 +1569,17 @@ async function fetchSingleGameScoreboard(
 
         const list: LolPlayerGameStats[] = (metaParticipants || []).map((mp) => {
           const pid = Number(mp.participantId);
+          const esportsPlayerId = mp?.esportsPlayerId ? String(mp.esportsPlayerId) : undefined;
           const fp = frameByPid.get(pid) || {};
           const dp = detByPid.get(pid) || {};
           const champ = resolveChampion(dd, String(mp.championId || ''));
           const role = (ROLE_ORDER.includes(mp.role) ? mp.role : 'mid') as LolRole;
           const rawSummoner = String(mp.summonerName || '');
-          const cleanName = cleanSummonerName(rawSummoner);
+          const cleanName = cleanSummonerName(rawSummoner) || rawSummoner;
+
+          const playerHeadshot =
+            (esportsPlayerId ? teamsDir.playerHeadshotById[esportsPlayerId] : undefined) ||
+            teamsDir.playerHeadshotByName[cleanName.toLowerCase()];
 
           const rawItems: number[] = Array.isArray(dp.items) ? dp.items : [];
           const validItems: LolPlayerItem[] = rawItems
@@ -935,24 +1596,85 @@ async function fetchSingleGameScoreboard(
               };
             });
 
+          const kills = Number(fp.kills ?? dp.kills ?? 0);
+          const deaths = Number(fp.deaths ?? dp.deaths ?? 0);
+          const assists = Number(fp.assists ?? dp.assists ?? 0);
+          const creepScore = Number(fp.creepScore ?? dp.creepScore ?? 0);
+          const totalGold = Number(fp.totalGold ?? dp.totalGoldEarned ?? 0);
+          const gpm = Math.round(totalGold / durationMinutes);
+          const cspm = Math.round((creepScore / durationMinutes) * 10) / 10;
+          const goldShare =
+            teamTotalGold > 0 ? Math.round((totalGold / teamTotalGold) * 1000) / 10 : 20;
+          const damageShare = Math.round(Number(dp.championDamageShare ?? 0) * 1000) / 10;
+          const damageConversion =
+            goldShare > 0 && damageShare > 0
+              ? Math.round((damageShare / goldShare) * 100)
+              : 100;
+          const killParticipation = Math.round(Number(dp.killParticipation ?? 0) * 1000) / 10;
+
+          const wardsPlaced = Number(dp.wardsPlaced ?? 0);
+          const wardsDestroyed = Number(dp.wardsDestroyed ?? 0);
+          const visionPerMin =
+            Math.round(((wardsPlaced + wardsDestroyed * 1.65) / durationMinutes) * 100) / 100;
+
+          const snap15 = at15ByPid.get(pid);
+          const abilities: ('Q' | 'W' | 'E' | 'R')[] = Array.isArray(dp.abilities)
+            ? dp.abilities
+                .map((x: any) => String(x).toUpperCase())
+                .filter((x: string): x is 'Q' | 'W' | 'E' | 'R' =>
+                  x === 'Q' || x === 'W' || x === 'E' || x === 'R'
+                )
+                .slice(0, 18)
+            : [];
+
+          const combatStats: LolPlayerCombatStats | undefined =
+            dp.attackDamage !== undefined || dp.abilityPower !== undefined
+              ? {
+                  attackDamage: Number(dp.attackDamage || 0),
+                  abilityPower: Number(dp.abilityPower || 0),
+                  armor: Number(dp.armor || 0),
+                  magicResistance: Number(dp.magicResistance || 0),
+                  attackSpeed: Number(dp.attackSpeed || 0),
+                  criticalChance: Math.round(Number(dp.criticalChance || 0) * 100),
+                  lifeSteal: Number(dp.lifeSteal || 0),
+                  tenacity: Math.round(Number(dp.tenacity || 0) * 100),
+                }
+              : undefined;
+
           return {
             participantId: pid,
+            esportsPlayerId,
             summonerName: rawSummoner,
-            displayName: cleanName || rawSummoner,
+            displayName: cleanName,
+            playerHeadshot,
             role,
             roleCn: ROLE_CN[role] || '选手',
             championId: champ.id,
             championNameCn: champ.nameCn,
             championAvatar: champ.avatarUrl,
             level: Number(fp.level || dp.level || 1),
-            kills: Number(fp.kills ?? dp.kills ?? 0),
-            deaths: Number(fp.deaths ?? dp.deaths ?? 0),
-            assists: Number(fp.assists ?? dp.assists ?? 0),
-            creepScore: Number(fp.creepScore ?? dp.creepScore ?? 0),
-            totalGold: Number(fp.totalGold ?? dp.totalGoldEarned ?? 0),
-            damageShare: Math.round(Number(dp.championDamageShare ?? 0) * 1000) / 10,
-            killParticipation: Math.round(Number(dp.killParticipation ?? 0) * 1000) / 10,
+            kills,
+            deaths,
+            assists,
+            creepScore,
+            totalGold,
+            gpm,
+            cspm,
+            goldShare,
+            damageShare,
+            damageConversion,
+            killParticipation,
+            wardsPlaced,
+            wardsDestroyed,
+            visionPerMin,
+            goldAt15: snap15?.gold,
+            csAt15: snap15?.cs,
+            rating: 6.5,
+            radarAxes: [60, 60, 60, 60, 60, 60],
             items: validItems,
+            runes: parseRunes(dp.perkMetadata),
+            abilities: abilities.length > 0 ? abilities : undefined,
+            combatStats,
           };
         });
 
@@ -978,7 +1700,34 @@ async function fetchSingleGameScoreboard(
         gameWins: 0,
       };
 
-      // Build dense Gold Lead curve + detect Baron & teamfight swing milestones!
+      const bluePlayers = buildPlayers(
+        meta.blueTeamMetadata?.participantMetadata,
+        lastFrame.blueTeam?.participants,
+        finalBlueGold
+      );
+      const redPlayers = buildPlayers(
+        meta.redTeamMetadata?.participantMetadata,
+        lastFrame.redTeam?.participants,
+        finalRedGold
+      );
+
+      // Pair @15min lane differentials across Blue & Red counterparts
+      bluePlayers.forEach((bp, idx) => {
+        const rp = redPlayers[idx];
+        if (!rp) return;
+        const b15 = at15ByPid.get(bp.participantId);
+        const r15 = at15ByPid.get(rp.participantId);
+        if (b15 && r15) {
+          bp.goldDiffAt15 = b15.gold - r15.gold;
+          rp.goldDiffAt15 = r15.gold - b15.gold;
+          bp.csDiffAt15 = b15.cs - r15.cs;
+          rp.csDiffAt15 = r15.cs - b15.cs;
+          bp.levelDiffAt15 = b15.level - r15.level;
+          rp.levelDiffAt15 = r15.level - b15.level;
+        }
+      });
+
+      // Build dense Gold Lead curve + detect Baron & teamfight swing milestones
       interface RawFrameSample {
         min: number;
         blueGold: number;
@@ -1034,8 +1783,6 @@ async function fetchSingleGameScoreboard(
         pushFrameIfValid(activeWin.frames[0]);
       }
 
-      const finalBlueGold = Number(lastFrame.blueTeam?.totalGold || 0);
-      const finalRedGold = Number(lastFrame.redTeam?.totalGold || 0);
       rawSamples.push({
         min: Math.max(1, durMin),
         blueGold: finalBlueGold,
@@ -1086,14 +1833,16 @@ async function fetchSingleGameScoreboard(
         };
       });
 
-      const summary: LolSingleGameSummary = {
+      const baseSummary: LolSingleGameSummary = {
         gameId: gameNav.gameId,
         gameNumber: gameNav.number,
         state: gameNav.state,
         durationText,
+        durationMinutes,
         patchVersion: meta.patchVersion
           ? String(meta.patchVersion).split('.').slice(0, 2).join('.')
           : undefined,
+        vod: vodInfo,
         blueTeam: {
           id: blueSideInfo.id,
           code: blueSideInfo.code,
@@ -1105,10 +1854,7 @@ async function fetchSingleGameScoreboard(
           inhibitors: Number(lastFrame.blueTeam?.inhibitors || 0),
           barons: Number(lastFrame.blueTeam?.barons || 0),
           dragons: Array.isArray(lastFrame.blueTeam?.dragons) ? lastFrame.blueTeam.dragons : [],
-          players: buildPlayers(
-            meta.blueTeamMetadata?.participantMetadata,
-            lastFrame.blueTeam?.participants
-          ),
+          players: bluePlayers,
         },
         redTeam: {
           id: redSideInfo.id,
@@ -1121,15 +1867,12 @@ async function fetchSingleGameScoreboard(
           inhibitors: Number(lastFrame.redTeam?.inhibitors || 0),
           barons: Number(lastFrame.redTeam?.barons || 0),
           dragons: Array.isArray(lastFrame.redTeam?.dragons) ? lastFrame.redTeam.dragons : [],
-          players: buildPlayers(
-            meta.redTeamMetadata?.participantMetadata,
-            lastFrame.redTeam?.participants
-          ),
+          players: redPlayers,
         },
         goldSeries,
       };
 
-      return summary;
+      return finalizeGameWinnerAndMvp(baseSummary);
     },
     {
       staleMs: 1800_000,
@@ -1145,7 +1888,65 @@ async function fetchSingleGameScoreboard(
     }
   );
 
+  if (data && vodInfo && !data.vod) {
+    return { ...data, vod: vodInfo };
+  }
   return data;
+}
+
+/**
+ * Reconcile per-game winnerSide across a completed/ongoing series so that per-game
+ * outcomes match official series `teamA.gameWins` and `teamB.gameWins` 100%.
+ */
+function reconcileSeriesGameWinners(
+  games: LolSingleGameSummary[],
+  teamA: LolTeamSide,
+  teamB: LolTeamSide
+): LolSingleGameSummary[] {
+  const completed = games.filter((g) => g.state === 'completed');
+  const expectedTotal = teamA.gameWins + teamB.gameWins;
+  if (completed.length === 0 || completed.length !== expectedTotal) {
+    return games;
+  }
+
+  // Score how strongly Team A won each completed game
+  const scored = completed.map((g) => {
+    const aIsBlue =
+      g.blueTeam.id === teamA.id ||
+      g.blueTeam.code.toUpperCase() === teamA.code.toUpperCase();
+    const b = g.blueTeam;
+    const r = g.redTeam;
+    const blueAdv =
+      (b.inhibitors - r.inhibitors) * 4.5 +
+      (b.towers - r.towers) * 1.5 +
+      (b.totalGold - r.totalGold) / 2200 +
+      (b.totalKills - r.totalKills) * 0.25;
+    return {
+      gameId: g.gameId,
+      aIsBlue,
+      aAdvantage: aIsBlue ? blueAdv : -blueAdv,
+    };
+  });
+
+  scored.sort((x, y) => y.aAdvantage - x.aAdvantage);
+  const aWonIds = new Set(scored.slice(0, teamA.gameWins).map((s) => s.gameId));
+
+  return games.map((g) => {
+    if (g.state !== 'completed') return g;
+    const aIsBlue =
+      g.blueTeam.id === teamA.id ||
+      g.blueTeam.code.toUpperCase() === teamA.code.toUpperCase();
+    const aWon = aWonIds.has(g.gameId);
+    const exactWinner: 'blue' | 'red' = aWon
+      ? aIsBlue
+        ? 'blue'
+        : 'red'
+      : aIsBlue
+      ? 'red'
+      : 'blue';
+    if (g.winnerSide === exactWinner) return g;
+    return finalizeGameWinnerAndMvp(g, exactWinner);
+  });
 }
 
 export async function getLolMatchDetail(
@@ -1153,10 +1954,10 @@ export async function getLolMatchDetail(
   requestedGameNum?: number,
   simulate = false
 ): Promise<LolMatchDetailResponse> {
-  const dd = await getDDragonDict();
+  const [dd, teamsDir] = await Promise.all([getDDragonDict(), getTeamsDirectory()]);
 
   const { data: evData } = await apiCache.getOrFetch(
-    `lol:eventDetail:v2:${matchId}`,
+    `lol:eventDetail:v3:${matchId}`,
     30_000,
     () => fetchLolGw('getEventDetails', { id: matchId }),
     {
@@ -1195,14 +1996,35 @@ export async function getLolMatchDetail(
     teamMetaMap.set(side.id, side);
   }
 
+  const leagueSlug = String(ev.league?.slug || 'lol');
+  const leagueName = LEAGUE_LABEL_CN[leagueSlug] || String(ev.league?.name || 'LOL');
+  const teamASide: LolTeamSide = rawTeams[0]
+    ? teamMetaMap.get(String(rawTeams[0].id))!
+    : { id: 'a', code: 'TBD', name: 'TBD', logo: '', gameWins: 0 };
+  const teamBSide: LolTeamSide = rawTeams[1]
+    ? teamMetaMap.get(String(rawTeams[1].id))!
+    : { id: 'b', code: 'TBD', name: 'TBD', logo: '', gameWins: 0 };
+
   const rawGames: any[] = Array.isArray(ev.match.games) ? ev.match.games : [];
+  const vodByGameId = new Map<string, LolGameVod>();
   const gamesNav: LolGameNavItem[] = rawGames.map((g) => {
     const gTeams: any[] = Array.isArray(g.teams) ? g.teams : [];
     const blue = gTeams.find((x) => x.side === 'blue') || gTeams[0];
     const red = gTeams.find((x) => x.side === 'red') || gTeams[1];
+    const gameId = String(g.id);
+    const number = Number(g.number);
+    vodByGameId.set(
+      gameId,
+      extractGameVod(g.vods, {
+        leagueName,
+        teamACode: teamASide.code,
+        teamBCode: teamBSide.code,
+        gameNumber: number,
+      })
+    );
     return {
-      gameId: String(g.id),
-      number: Number(g.number),
+      gameId,
+      number,
       state: g.state,
       blueTeamId: String(blue?.id || ''),
       redTeamId: String(red?.id || ''),
@@ -1217,6 +2039,7 @@ export async function getLolMatchDetail(
     gamesNav.length > 0 &&
     gamesNav.every((g) => g.state === 'completed' || g.state === 'unneeded');
   const anyLive = gamesNav.some((g) => g.state === 'inProgress');
+
   let baseCard: LolMatchCardData = {
     id: matchId,
     startTimeIso: ev.startTime || new Date().toISOString(),
@@ -1224,24 +2047,32 @@ export async function getLolMatchDetail(
     beijingTime: ev.startTime ? SHANGHAI_TIME_FMT.format(new Date(ev.startTime)) : '',
     state: anyLive ? 'inProgress' : allComplete ? 'completed' : 'unstarted',
     statusText: anyLive ? '进行中' : allComplete ? '已结束' : '未开始',
-    leagueSlug: String(ev.league?.slug || 'lol'),
-    leagueName: LEAGUE_LABEL_CN[ev.league?.slug] || String(ev.league?.name || 'LOL'),
+    leagueSlug,
+    leagueName,
     leagueLogo: toHttpsUrl(ev.league?.image),
     blockName: String(ev.tournament?.name || ''),
     bestOf: Number(ev.match.strategy?.count || gamesNav.length || 3),
-    teamA: rawTeams[0]
-      ? teamMetaMap.get(String(rawTeams[0].id))!
-      : { id: 'a', code: 'TBD', name: 'TBD', logo: '', gameWins: 0 },
-    teamB: rawTeams[1]
-      ? teamMetaMap.get(String(rawTeams[1].id))!
-      : { id: 'b', code: 'TBD', name: 'TBD', logo: '', gameWins: 0 },
+    teamA: teamASide,
+    teamB: teamBSide,
   };
 
   if (simulate && lolSimStore.has(matchId)) {
     baseCard = stepLolSim(baseCard);
   }
 
-  const targetGame =
+  // Fetch all playable games in parallel (completed ones hit immutable L1/L2 cache in <1ms!)
+  const fetchedGamesRaw = await Promise.all(
+    playableGames.map((gNav) =>
+      fetchSingleGameScoreboard(gNav, teamMetaMap, dd, teamsDir, vodByGameId.get(gNav.gameId))
+    )
+  );
+  let seriesGames = reconcileSeriesGameWinners(
+    fetchedGamesRaw.filter((g): g is LolSingleGameSummary => Boolean(g)),
+    teamASide,
+    teamBSide
+  );
+
+  const targetGameNav =
     (requestedGameNum ? gamesNav.find((g) => g.number === requestedGameNum) : undefined) ||
     (simulate && baseCard.liveRift
       ? playableGames.find((g) => g.number === baseCard.liveRift!.gameNumber)
@@ -1250,9 +2081,10 @@ export async function getLolMatchDetail(
     playableGames[playableGames.length - 1] ||
     gamesNav[0];
 
-  let activeGame = targetGame
-    ? await fetchSingleGameScoreboard(targetGame, teamMetaMap, dd)
-    : null;
+  let activeGame =
+    (targetGameNav
+      ? seriesGames.find((g) => g.gameNumber === targetGameNav.number)
+      : undefined) ?? null;
 
   if (
     simulate &&
@@ -1266,9 +2098,10 @@ export async function getLolMatchDetail(
     const goldRatioR =
       activeGame.redTeam.totalGold > 0 ? lr.redGold / activeGame.redTeam.totalGold : 1;
 
-    activeGame = {
+    const simGame: LolSingleGameSummary = finalizeGameWinnerAndMvp({
       ...activeGame,
       state: 'inProgress',
+      winnerSide: undefined,
       durationText: lr.clockText,
       blueTeam: {
         ...activeGame.blueTeam,
@@ -1296,14 +2129,17 @@ export async function getLolMatchDetail(
         ...activeGame.goldSeries.slice(0, -1),
         { minuteLabel: '实时', goldDiff: lr.goldDiff },
       ],
-    };
+    });
+    activeGame = simGame;
+    seriesGames = seriesGames.map((g) => (g.gameNumber === simGame.gameNumber ? simGame : g));
   }
 
   return {
     match: baseCard,
     gamesNav,
-    activeGameNumber: requestedGameNum || targetGame?.number || 1,
+    activeGameNumber: requestedGameNum || targetGameNav?.number || 1,
     activeGame,
+    seriesGames,
     fetchedAt: new Date().toISOString(),
   };
 }
@@ -1355,7 +2191,6 @@ function buildBracketRounds(rawMatches: any[], stageName: string): LolBracketRou
 
   if (valid.length === 0) return [];
 
-  // Infer round depth via previousMatchIds OR team progression order (handles Riot brackets where previousMatchIds is empty!)
   const byId = new Map<string, LolBracketMatch>();
   for (const m of valid) byId.set(m.id, m);
 
@@ -1390,7 +2225,6 @@ function buildBracketRounds(rawMatches: any[], stageName: string): LolBracketRou
       buckets.set(d, arr);
     }
   } else {
-    // Track each real team's latest round appearance in Riot's chronological match array
     const lastRoundByTeam = new Map<string, number>();
     let maxAssigned = 0;
     valid.forEach((m, idx) => {
@@ -1403,7 +2237,6 @@ function buildBracketRounds(rawMatches: any[], stageName: string): LolBracketRou
       if (prevA !== undefined || prevB !== undefined) {
         d = 1 + Math.max(prevA ?? -1, prevB ?? -1);
       } else if (codeA === 'TBD' && codeB === 'TBD' && idx > 0) {
-        // Unstarted future bracket slot at tail of single-elim (e.g. 7-match 4->2->1)
         if (valid.length === 7) d = idx < 4 ? 0 : idx < 6 ? 1 : 2;
         else if (valid.length === 3) d = idx < 2 ? 0 : 1;
         else d = maxAssigned;
@@ -1421,7 +2254,6 @@ function buildBracketRounds(rawMatches: any[], stageName: string): LolBracketRou
 
   const sortedDepths = Array.from(buckets.keys()).sort((a, b) => a - b);
 
-  // Clean human-readable round titles
   const totalRounds = sortedDepths.length;
   const isSwiss = /瑞士|swiss/i.test(stageName);
   const resolveRoundTitle = (idx: number, count: number): string => {
@@ -1575,7 +2407,6 @@ export async function getLolStandings(): Promise<LolStandingsResponse> {
         );
 
         if (stageSlugs.has('swiss') || stageSlugs.has('knockouts')) {
-          // Put Knockout stage first so Quarterfinals -> Semis -> Grand Final shows immediately!
           const orderedBrackets = [...parsed.bracketStages].sort((a, b) =>
             a.stageSlug === 'knockouts' ? -1 : b.stageSlug === 'knockouts' ? 1 : 0
           );
@@ -1619,6 +2450,644 @@ export async function getLolStandings(): Promise<LolStandingsResponse> {
         lpl: lplBlock,
         lck: lckBlock,
         worlds: worldsBlock,
+        fetchedAt: new Date().toISOString(),
+      };
+    },
+    3600_000
+  );
+
+  return data;
+}
+
+// ============================================================
+// Helper: All Cached Regional Events Pool
+// ============================================================
+async function getAllLolEventsPool(): Promise<LolMatchCardData[]> {
+  const [lplList, lckList, intlList] = await Promise.all([
+    fetchLeagueEvents(LEAGUE_IDS.lpl, 'lol:sched:v2:lpl'),
+    fetchLeagueEvents(LEAGUE_IDS.lck, 'lol:sched:v2:lck'),
+    fetchLeagueEvents(
+      `${LEAGUE_IDS.worlds},${LEAGUE_IDS.msi},${LEAGUE_IDS.firstStand},${LEAGUE_IDS.demacia},${LEAGUE_IDS.kespa}`,
+      'lol:sched:v2:intl'
+    ),
+  ]);
+
+  const byId = new Map<string, LolMatchCardData>();
+  for (const m of [...lplList, ...lckList, ...intlList]) {
+    if (!byId.has(m.id)) byId.set(m.id, m);
+  }
+  return Array.from(byId.values());
+}
+
+// ============================================================
+// LOL Team Hub (Roster + Signature Champions + Schedule & Form)
+// ============================================================
+export async function getLolTeamHub(teamKey: string): Promise<LolTeamHubResponse> {
+  const cleanKey = String(teamKey || '').trim().toUpperCase();
+  if (!cleanKey) {
+    throw new Error('Missing LoL team key');
+  }
+
+  const { data } = await apiCache.getOrFetch(
+    `lol:team:hub:v1:${cleanKey}`,
+    300_000,
+    async () => {
+      const [teamsDir, allMatches, standings] = await Promise.all([
+        getTeamsDirectory(),
+        getAllLolEventsPool(),
+        getLolStandings().catch(() => null),
+      ]);
+
+      const dirEntry =
+        teamsDir.teamsByCode[cleanKey] ||
+        teamsDir.teamsById[teamKey] ||
+        Object.values(teamsDir.teamsByCode).find(
+          (t) => t.slug.toUpperCase() === cleanKey
+        );
+
+      const targetCode = dirEntry?.code || cleanKey;
+      const targetId = dirEntry?.id || '';
+
+      const teamMatches = allMatches.filter((m) => {
+        const aMatch =
+          m.teamA.code.toUpperCase() === targetCode ||
+          (targetId && m.teamA.id === targetId);
+        const bMatch =
+          m.teamB.code.toUpperCase() === targetCode ||
+          (targetId && m.teamB.id === targetId);
+        return aMatch || bMatch;
+      });
+
+      const sampleSide = teamMatches
+        .map((m) =>
+          m.teamA.code.toUpperCase() === targetCode || m.teamA.id === targetId
+            ? m.teamA
+            : m.teamB
+        )
+        .find(Boolean);
+
+      // Extract standing summary from LPL / LCK / Worlds standings
+      let standingSummary: string | undefined;
+      let recordSummary: string | undefined;
+      if (standings) {
+        const blocks: Array<{ label: string; block: LolLeagueStandingsBlock }> = [
+          { label: 'LPL', block: standings.lpl },
+          { label: 'LCK', block: standings.lck },
+          { label: '全球总决赛', block: standings.worlds },
+        ];
+        for (const { label, block } of blocks) {
+          for (const grp of block.groups) {
+            const hit = grp.rows.find(
+              (r) => r.team.code.toUpperCase() === targetCode
+            );
+            if (hit) {
+              standingSummary = `${label} ${grp.groupName} #${hit.ordinal}`;
+              recordSummary = `${hit.wins}胜 ${hit.losses}负 (${hit.winPct})`;
+              break;
+            }
+          }
+          if (standingSummary) break;
+        }
+      }
+
+      const toSchedItem = (m: LolMatchCardData): LolTeamScheduleItem => {
+        const isA =
+          m.teamA.code.toUpperCase() === targetCode ||
+          (Boolean(targetId) && m.teamA.id === targetId);
+        const mySide = isA ? m.teamA : m.teamB;
+        const oppSide = isA ? m.teamB : m.teamA;
+        const result: 'W' | 'L' | undefined =
+          m.state === 'completed'
+            ? mySide.gameWins > oppSide.gameWins
+              ? 'W'
+              : 'L'
+            : undefined;
+        return {
+          id: m.id,
+          beijingDate: m.beijingDate,
+          beijingTime: m.beijingTime,
+          state: m.state,
+          leagueName: m.leagueName,
+          blockName: m.blockName,
+          bestOf: m.bestOf,
+          opponentCode: oppSide.code,
+          opponentName: oppSide.name,
+          opponentLogo: oppSide.logo,
+          teamWins: mySide.gameWins,
+          oppWins: oppSide.gameWins,
+          result,
+        };
+      };
+
+      const recentMatches = teamMatches
+        .filter((m) => m.state === 'completed')
+        .sort((a, b) => b.startTimeIso.localeCompare(a.startTimeIso))
+        .slice(0, 12)
+        .map(toSchedItem);
+
+      const upcomingMatches = teamMatches
+        .filter((m) => m.state !== 'completed')
+        .sort((a, b) => a.startTimeIso.localeCompare(b.startTimeIso))
+        .slice(0, 8)
+        .map(toSchedItem);
+
+      // Inspect latest 3 completed matches to identify real active starters + signature champions!
+      interface AggPlayer {
+        id: string;
+        summonerName: string;
+        headshot?: string;
+        role: LolRole;
+        games: number;
+        kills: number;
+        deaths: number;
+        assists: number;
+        ratingSum: number;
+        champs: Map<string, LolSignatureChampion>;
+      }
+
+      const aggByName = new Map<string, AggPlayer>();
+      const sampleRecentIds = recentMatches.slice(0, 3).map((m) => m.id);
+      const details = await Promise.all(
+        sampleRecentIds.map((id) => getLolMatchDetail(id).catch(() => null))
+      );
+
+      for (const det of details) {
+        for (const g of det?.seriesGames || []) {
+          if (g.state !== 'completed') continue;
+          const isBlue =
+            g.blueTeam.code.toUpperCase() === targetCode ||
+            (Boolean(targetId) && g.blueTeam.id === targetId);
+          const isRed =
+            g.redTeam.code.toUpperCase() === targetCode ||
+            (Boolean(targetId) && g.redTeam.id === targetId);
+          if (!isBlue && !isRed) continue;
+
+          const mySideSide: 'blue' | 'red' = isBlue ? 'blue' : 'red';
+          const won = g.winnerSide === mySideSide;
+          const myPlayers = isBlue ? g.blueTeam.players : g.redTeam.players;
+
+          for (const p of myPlayers) {
+            const key = p.displayName.toLowerCase();
+            let rec = aggByName.get(key);
+            if (!rec) {
+              rec = {
+                id: p.esportsPlayerId || `${targetCode}-${p.displayName}`,
+                summonerName: p.displayName,
+                headshot: p.playerHeadshot,
+                role: p.role,
+                games: 0,
+                kills: 0,
+                deaths: 0,
+                assists: 0,
+                ratingSum: 0,
+                champs: new Map(),
+              };
+              aggByName.set(key, rec);
+            }
+            rec.games += 1;
+            rec.kills += p.kills;
+            rec.deaths += p.deaths;
+            rec.assists += p.assists;
+            rec.ratingSum += p.rating;
+            if (!rec.headshot && p.playerHeadshot) rec.headshot = p.playerHeadshot;
+
+            const ch = rec.champs.get(p.championId) || {
+              championId: p.championId,
+              championNameCn: p.championNameCn,
+              championAvatar: p.championAvatar,
+              games: 0,
+              wins: 0,
+            };
+            ch.games += 1;
+            if (won) ch.wins += 1;
+            rec.champs.set(p.championId, ch);
+          }
+        }
+      }
+
+      const dirByName = new Map<string, RiotRosterPlayerMeta>();
+      for (const dp of dirEntry?.players || []) {
+        dirByName.set(dp.summonerName.trim().toLowerCase(), dp);
+      }
+
+      const starters: LolTeamRosterMember[] = [];
+      const usedNames = new Set<string>();
+
+      // Pick primary starter per role from recent matches first, then directory / TEAM_STARS fallback
+      const starHints = new Set(
+        (TEAM_STARS[targetCode] || []).map((s) => s.toLowerCase())
+      );
+
+      for (const role of ROLE_ORDER) {
+        const playedInRole = Array.from(aggByName.values())
+          .filter((a) => a.role === role && !usedNames.has(a.summonerName.toLowerCase()))
+          .sort((a, b) => b.games - a.games);
+
+        if (playedInRole.length > 0) {
+          const top = playedInRole[0];
+          const nKey = top.summonerName.toLowerCase();
+          usedNames.add(nKey);
+          const dp = dirByName.get(nKey);
+          const kdaVal = ((top.kills + top.assists) / Math.max(1, top.deaths)).toFixed(2);
+          starters.push({
+            id: dp?.id || top.id,
+            summonerName: dp?.summonerName || top.summonerName,
+            fullName: dp?.fullName,
+            headshot: dp?.headshot || top.headshot,
+            role,
+            roleCn: ROLE_CN[role],
+            isStarter: true,
+            recentGames: top.games,
+            recentKda: `${kdaVal} KDA`,
+            recentAvgRating: Math.round((top.ratingSum / top.games) * 10) / 10,
+            signatureChampions: Array.from(top.champs.values())
+              .sort((a, b) => b.games - a.games || b.wins - a.wins)
+              .slice(0, 3),
+          });
+          continue;
+        }
+
+        const dirRoleCandidates = (dirEntry?.players || [])
+          .filter((p) => p.role === role && !usedNames.has(p.summonerName.trim().toLowerCase()))
+          .sort((a, b) => {
+            const aStar = starHints.has(a.summonerName.trim().toLowerCase()) ? 1 : 0;
+            const bStar = starHints.has(b.summonerName.trim().toLowerCase()) ? 1 : 0;
+            if (aStar !== bStar) return bStar - aStar;
+            return (b.headshot ? 1 : 0) - (a.headshot ? 1 : 0);
+          });
+
+        if (dirRoleCandidates.length > 0) {
+          const pick = dirRoleCandidates[0];
+          usedNames.add(pick.summonerName.trim().toLowerCase());
+          starters.push({
+            id: pick.id,
+            summonerName: pick.summonerName.trim(),
+            fullName: pick.fullName,
+            headshot: pick.headshot,
+            role,
+            roleCn: ROLE_CN[role],
+            isStarter: true,
+          });
+        }
+      }
+
+      const subs: LolTeamRosterMember[] = [];
+      for (const a of aggByName.values()) {
+        const nKey = a.summonerName.toLowerCase();
+        if (usedNames.has(nKey)) continue;
+        usedNames.add(nKey);
+        const dp = dirByName.get(nKey);
+        subs.push({
+          id: dp?.id || a.id,
+          summonerName: dp?.summonerName || a.summonerName,
+          fullName: dp?.fullName,
+          headshot: dp?.headshot || a.headshot,
+          role: a.role,
+          roleCn: ROLE_CN[a.role],
+          isStarter: false,
+          recentGames: a.games,
+          recentKda: `${((a.kills + a.assists) / Math.max(1, a.deaths)).toFixed(2)} KDA`,
+          recentAvgRating: Math.round((a.ratingSum / a.games) * 10) / 10,
+          signatureChampions: Array.from(a.champs.values())
+            .sort((x, y) => y.games - x.games)
+            .slice(0, 3),
+        });
+      }
+
+      for (const dp of dirEntry?.players || []) {
+        const nKey = dp.summonerName.trim().toLowerCase();
+        if (usedNames.has(nKey)) continue;
+        usedNames.add(nKey);
+        subs.push({
+          id: dp.id,
+          summonerName: dp.summonerName.trim(),
+          fullName: dp.fullName,
+          headshot: dp.headshot,
+          role: dp.role,
+          roleCn: ROLE_CN[dp.role],
+          isStarter: false,
+        });
+        if (subs.length >= 10) break;
+      }
+
+      const inferredLeague =
+        dirEntry?.leagueName ||
+        teamMatches.find((m) => m.leagueSlug === 'lpl' || m.leagueSlug === 'lck')?.leagueName ||
+        teamMatches[0]?.leagueName ||
+        'LOL 职业赛事';
+
+      return {
+        team: {
+          id: dirEntry?.id || sampleSide?.id || targetCode,
+          code: targetCode,
+          name: dirEntry?.name || sampleSide?.name || targetCode,
+          logo: dirEntry?.logo || sampleSide?.logo || '',
+          leagueName: inferredLeague,
+          regionCn: dirEntry?.regionCn,
+          standingSummary,
+          recordSummary,
+        },
+        starters,
+        subs,
+        recentMatches,
+        upcomingMatches,
+        fetchedAt: new Date().toISOString(),
+      };
+    },
+    3600_000
+  );
+
+  return data;
+}
+
+// ============================================================
+// LOL Player Recent Trend & Multi-Game Hexagon Profile
+// ============================================================
+export async function getLolPlayerTrend(params: {
+  displayName: string;
+  teamCode?: string;
+  playerId?: string;
+  role?: string;
+}): Promise<LolPlayerTrendResponse> {
+  const cleanName = String(params.displayName || '').trim();
+  const cleanTeam = String(params.teamCode || '').trim().toUpperCase();
+  const nameLower = cleanName.toLowerCase();
+  const cacheKey = `lol:player:trend:v1:${cleanTeam || 'any'}:${params.playerId || nameLower}`;
+
+  const { data } = await apiCache.getOrFetch(
+    cacheKey,
+    300_000,
+    async () => {
+      const [teamsDir, allMatches] = await Promise.all([
+        getTeamsDirectory(),
+        getAllLolEventsPool(),
+      ]);
+
+      // Resolve player's team if not supplied
+      let resolvedTeamCode = cleanTeam;
+      if (!resolvedTeamCode) {
+        const hitTeam = Object.values(teamsDir.teamsByCode).find((t) =>
+          t.players.some(
+            (p) =>
+              (params.playerId && p.id === params.playerId) ||
+              p.summonerName.trim().toLowerCase() === nameLower
+          )
+        );
+        if (hitTeam) resolvedTeamCode = hitTeam.code;
+      }
+
+      const candidateMatches = allMatches
+        .filter((m) => {
+          if (m.state !== 'completed') return false;
+          if (!resolvedTeamCode) return true;
+          return (
+            m.teamA.code.toUpperCase() === resolvedTeamCode ||
+            m.teamB.code.toUpperCase() === resolvedTeamCode
+          );
+        })
+        .sort((a, b) => b.startTimeIso.localeCompare(a.startTimeIso))
+        .slice(0, 6);
+
+      const details = await Promise.all(
+        candidateMatches.map((m) => getLolMatchDetail(m.id).catch(() => null))
+      );
+
+      const gamesChrono: LolPlayerTrendGameItem[] = [];
+      let detectedRole: LolRole = ROLE_ORDER.includes(params.role as LolRole)
+        ? (params.role as LolRole)
+        : 'mid';
+      let detectedHeadshot: string | undefined =
+        (params.playerId ? teamsDir.playerHeadshotById[params.playerId] : undefined) ||
+        teamsDir.playerHeadshotByName[nameLower];
+      let detectedPlayerId: string | undefined = params.playerId;
+      let detectedTeamName = resolvedTeamCode;
+      let detectedTeamLogo = '';
+
+      // Traverse oldest -> newest series so chart reads chronologically left -> right
+      for (const det of [...details].reverse()) {
+        if (!det?.seriesGames) continue;
+        const m = det.match;
+
+        for (const g of det.seriesGames) {
+          if (g.state !== 'completed') continue;
+
+          const findIn = (arr: LolPlayerGameStats[]) =>
+            arr.find(
+              (p) =>
+                (params.playerId && p.esportsPlayerId === params.playerId) ||
+                p.displayName.toLowerCase() === nameLower
+            );
+
+          const inBlue = findIn(g.blueTeam.players);
+          const inRed = !inBlue ? findIn(g.redTeam.players) : undefined;
+          const p = inBlue || inRed;
+          if (!p) continue;
+
+          const side: 'blue' | 'red' = inBlue ? 'blue' : 'red';
+          const myTeam = inBlue ? g.blueTeam : g.redTeam;
+          const oppTeam = inBlue ? g.redTeam : g.blueTeam;
+          const win = g.winnerSide === side;
+
+          detectedRole = p.role;
+          if (p.playerHeadshot) detectedHeadshot = p.playerHeadshot;
+          if (p.esportsPlayerId) detectedPlayerId = p.esportsPlayerId;
+          resolvedTeamCode = myTeam.code;
+          detectedTeamName = myTeam.name;
+          detectedTeamLogo = myTeam.logo;
+
+          gamesChrono.push({
+            matchId: m.id,
+            gameId: g.gameId,
+            gameNumber: g.gameNumber,
+            beijingDate: m.beijingDate,
+            leagueName: m.leagueName,
+            opponentCode: oppTeam.code,
+            opponentLogo: oppTeam.logo,
+            side,
+            win,
+            durationText: g.durationText,
+            championId: p.championId,
+            championNameCn: p.championNameCn,
+            championAvatar: p.championAvatar,
+            kills: p.kills,
+            deaths: p.deaths,
+            assists: p.assists,
+            kda: Math.round(((p.kills + p.assists) / Math.max(1, p.deaths)) * 100) / 100,
+            gpm: p.gpm,
+            cspm: p.cspm,
+            damageShare: p.damageShare,
+            killParticipation: p.killParticipation,
+            goldDiffAt15: p.goldDiffAt15,
+            wardsPlaced: p.wardsPlaced,
+            wardsDestroyed: p.wardsDestroyed,
+            rating: p.rating,
+            isMvp: p.isMvp,
+            isSvp: p.isSvp,
+            keystoneIcon: p.runes?.keystoneIcon,
+            keystoneNameCn: p.runes?.keystoneNameCn,
+            items: p.items,
+          });
+        }
+      }
+
+      const recentGames = gamesChrono.slice(-12);
+      const dirTeam = resolvedTeamCode ? teamsDir.teamsByCode[resolvedTeamCode] : undefined;
+      const fullName = detectedPlayerId
+        ? teamsDir.playerFullNameById[detectedPlayerId]
+        : dirTeam?.players.find((x) => x.summonerName.trim().toLowerCase() === nameLower)
+            ?.fullName;
+
+      const n = recentGames.length;
+      let wins = 0;
+      let sumK = 0;
+      let sumD = 0;
+      let sumA = 0;
+      let sumGpm = 0;
+      let sumCspm = 0;
+      let sumDmg = 0;
+      let sumKp = 0;
+      let sumGd15 = 0;
+      let cntGd15 = 0;
+      let sumVisPerMin = 0;
+      let sumRating = 0;
+      let mvpCount = 0;
+      let svpCount = 0;
+      const axesSum: [number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0];
+
+      const champMap = new Map<
+        string,
+        {
+          championId: string;
+          championNameCn: string;
+          championAvatar: string;
+          games: number;
+          wins: number;
+          kills: number;
+          deaths: number;
+          assists: number;
+          ratingSum: number;
+        }
+      >();
+
+      for (const g of recentGames) {
+        if (g.win) wins += 1;
+        sumK += g.kills;
+        sumD += g.deaths;
+        sumA += g.assists;
+        sumGpm += g.gpm;
+        sumCspm += g.cspm;
+        sumDmg += g.damageShare;
+        sumKp += g.killParticipation;
+        if (typeof g.goldDiffAt15 === 'number') {
+          sumGd15 += g.goldDiffAt15;
+          cntGd15 += 1;
+        }
+        const durMin = Math.max(15, Number(g.durationText.split(':')[0]) || 30);
+        const vpm = (g.wardsPlaced + g.wardsDestroyed * 1.65) / durMin;
+        sumVisPerMin += vpm;
+        sumRating += g.rating;
+        if (g.isMvp) mvpCount += 1;
+        if (g.isSvp) svpCount += 1;
+
+        const { radarAxes } = computePlayerRadarAndRating({
+          role: detectedRole,
+          kills: g.kills,
+          deaths: g.deaths,
+          assists: g.assists,
+          gpm: g.gpm,
+          cspm: g.cspm,
+          damageShare: g.damageShare,
+          damageConversion: 105,
+          killParticipation: g.killParticipation,
+          visionPerMin: vpm,
+          laneGoldDiff: g.goldDiffAt15 ?? 0,
+          laneCsDiff: 0,
+          laneLevelDiff: 0,
+          durMin,
+          wonGame: g.win,
+        });
+        radarAxes.forEach((val, i) => {
+          axesSum[i] += val;
+        });
+
+        const ch = champMap.get(g.championId) || {
+          championId: g.championId,
+          championNameCn: g.championNameCn,
+          championAvatar: g.championAvatar,
+          games: 0,
+          wins: 0,
+          kills: 0,
+          deaths: 0,
+          assists: 0,
+          ratingSum: 0,
+        };
+        ch.games += 1;
+        if (g.win) ch.wins += 1;
+        ch.kills += g.kills;
+        ch.deaths += g.deaths;
+        ch.assists += g.assists;
+        ch.ratingSum += g.rating;
+        champMap.set(g.championId, ch);
+      }
+
+      const championPool: LolPlayerChampionPoolItem[] = Array.from(champMap.values())
+        .map((c) => ({
+          championId: c.championId,
+          championNameCn: c.championNameCn,
+          championAvatar: c.championAvatar,
+          games: c.games,
+          wins: c.wins,
+          avgKda:
+            Math.round(((c.kills + c.assists) / Math.max(1, c.deaths)) * 100) / 100,
+          avgRating: Math.round((c.ratingSum / c.games) * 10) / 10,
+        }))
+        .sort((a, b) => b.games - a.games || b.wins - a.wins || b.avgRating - a.avgRating);
+
+      const radarAxes: LolRadarAxes =
+        n > 0
+          ? [
+              Math.round(axesSum[0] / n),
+              Math.round(axesSum[1] / n),
+              Math.round(axesSum[2] / n),
+              Math.round(axesSum[3] / n),
+              Math.round(axesSum[4] / n),
+              Math.round(axesSum[5] / n),
+            ]
+          : [60, 60, 60, 60, 60, 60];
+
+      return {
+        player: {
+          id: detectedPlayerId,
+          displayName: cleanName || '选手',
+          fullName,
+          headshot: detectedHeadshot,
+          teamCode: resolvedTeamCode || cleanTeam || 'LOL',
+          teamName: dirTeam?.name || detectedTeamName || resolvedTeamCode,
+          teamLogo: dirTeam?.logo || detectedTeamLogo,
+          role: detectedRole,
+          roleCn: ROLE_CN[detectedRole] || '选手',
+        },
+        summary: {
+          gamesCount: n,
+          wins,
+          winPct: n > 0 ? Math.round((wins / n) * 1000) / 10 : 0,
+          avgKills: n > 0 ? Math.round((sumK / n) * 10) / 10 : 0,
+          avgDeaths: n > 0 ? Math.round((sumD / n) * 10) / 10 : 0,
+          avgAssists: n > 0 ? Math.round((sumA / n) * 10) / 10 : 0,
+          avgKda: n > 0 ? Math.round(((sumK + sumA) / Math.max(1, sumD)) * 100) / 100 : 0,
+          avgGpm: n > 0 ? Math.round(sumGpm / n) : 0,
+          avgCspm: n > 0 ? Math.round((sumCspm / n) * 10) / 10 : 0,
+          avgDamageShare: n > 0 ? Math.round((sumDmg / n) * 10) / 10 : 0,
+          avgKillParticipation: n > 0 ? Math.round((sumKp / n) * 10) / 10 : 0,
+          avgGoldDiffAt15: cntGd15 > 0 ? Math.round(sumGd15 / cntGd15) : null,
+          avgVisionPerMin: n > 0 ? Math.round((sumVisPerMin / n) * 100) / 100 : 0,
+          avgRating: n > 0 ? Math.round((sumRating / n) * 10) / 10 : 0,
+          mvpCount,
+          svpCount,
+          radarAxes,
+        },
+        championPool,
+        games: recentGames,
         fetchedAt: new Date().toISOString(),
       };
     },

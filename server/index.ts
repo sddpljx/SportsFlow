@@ -14,8 +14,10 @@ import {
 } from './adapters/espn-nba';
 import {
   getLolMatchDetail,
+  getLolPlayerTrend,
   getLolSchedule,
   getLolStandings,
+  getLolTeamHub,
 } from './adapters/riot-lol';
 import {
   getSoccerMatchDetail,
@@ -267,6 +269,37 @@ app.get('/api/lol/standings', async (c) => {
     return c.json(data);
   } catch (err: any) {
     return c.json({ error: err?.message || 'Failed to load LoL standings' }, 502);
+  }
+});
+
+app.get('/api/lol/team/:key', async (c) => {
+  const key = c.req.param('key');
+  try {
+    const hub = await getLolTeamHub(key);
+    return c.json(hub);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load LoL team hub' }, 502);
+  }
+});
+
+app.get('/api/lol/player/trend', async (c) => {
+  const name = c.req.query('name') || '';
+  const team = c.req.query('team') || '';
+  const playerId = c.req.query('id') || undefined;
+  const role = c.req.query('role') || undefined;
+  if (!name && !playerId) {
+    return c.json({ error: 'Missing player name or id' }, 400);
+  }
+  try {
+    const trend = await getLolPlayerTrend({
+      displayName: name,
+      teamCode: team,
+      playerId,
+      role,
+    });
+    return c.json(trend);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load LoL player trend' }, 502);
   }
 });
 

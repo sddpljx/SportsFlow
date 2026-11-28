@@ -1,11 +1,17 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useDragControls } from 'motion/react';
 import {
   Activity,
+  Award,
   Check,
+  ChevronDown,
+  ExternalLink,
   Eye,
   EyeOff,
   Flame,
+  Hexagon,
+  Layers,
+  PlayCircle,
   Share2,
   Shield,
   Sparkles,
@@ -18,9 +24,17 @@ import type {
   LolMatchDetailResponse,
   LolPlayerGameStats,
   LolPlayerItem,
+  LolPlayerSeed,
+  LolRole,
+  LolSingleGameSummary,
+  LolTeamHubSeed,
+  LolTeamSide,
 } from '../types/lol';
 import { RollingNumber } from './RollingNumber';
 import { LolRoleBadge } from './PositionBadge';
+import { LolPlayerRadar } from './LolPlayerRadar';
+
+export type LolDetailTab = 'lanes' | 'radar' | 'gold' | 'draft';
 
 interface LolDetailSheetProps {
   seedMatch: LolMatchCardData | null;
@@ -30,6 +44,8 @@ interface LolDetailSheetProps {
   noSpoiler?: boolean;
   selectedGameNum: number | undefined;
   onSelectGameNum: (num: number) => void;
+  onInspectTeam?: (seed: LolTeamHubSeed) => void;
+  onInspectPlayer?: (seed: LolPlayerSeed) => void;
   onShareLink?: () => void;
   copiedShare?: boolean;
   onClose: () => void;
@@ -51,6 +67,25 @@ function useIsMobile() {
 
 function formatGoldK(g: number): string {
   return `${(g / 1000).toFixed(1)}k`;
+}
+
+function summarizeSkillPriority(abilities?: ('Q' | 'W' | 'E' | 'R')[]): string | null {
+  if (!abilities || abilities.length < 7) return null;
+  const firstMaxOrder: ('Q' | 'W' | 'E')[] = [];
+  const counts: Record<'Q' | 'W' | 'E', number> = { Q: 0, W: 0, E: 0 };
+  for (const ab of abilities) {
+    if (ab === 'R') continue;
+    counts[ab] += 1;
+    if (counts[ab] >= 5 && !firstMaxOrder.includes(ab)) {
+      firstMaxOrder.push(ab);
+    }
+  }
+  const remaining = (['Q', 'W', 'E'] as const)
+    .filter((k) => !firstMaxOrder.includes(k))
+    .sort((a, b) => counts[b] - counts[a]);
+  const ranked = [...firstMaxOrder, ...remaining];
+  if (ranked.length < 2) return null;
+  return `主${ranked[0]}副${ranked[1]}`;
 }
 
 const DRAGON_BADGE_META: Record<
@@ -345,7 +380,6 @@ function GoldDiffChart({
           </linearGradient>
         </defs>
 
-        {/* Zero Baseline */}
         <line
           x1={0}
           y1={midY}
@@ -356,7 +390,6 @@ function GoldDiffChart({
           className="text-zinc-300 dark:text-zinc-700"
         />
 
-        {/* Split Area Fill */}
         <path
           d={areaPath}
           fill={`url(#${gradId}-blue)`}
@@ -368,7 +401,6 @@ function GoldDiffChart({
           clipPath={`url(#${gradId}-bot)`}
         />
 
-        {/* Main Curve */}
         <motion.path
           d={linePath}
           fill="none"
@@ -381,7 +413,6 @@ function GoldDiffChart({
           transition={{ duration: 0.55, ease: 'easeOut' }}
         />
 
-        {/* Hover Crosshair */}
         {hoverIdx !== null && (
           <line
             x1={active.x}
@@ -394,7 +425,6 @@ function GoldDiffChart({
           />
         )}
 
-        {/* Key Baron / Swing Milestone Markers */}
         {swingNodes.map((node) => (
           <g
             key={`swing-${node.idx}`}
@@ -418,7 +448,6 @@ function GoldDiffChart({
           </g>
         ))}
 
-        {/* Active Cursor Dot */}
         <circle
           cx={active.x}
           cy={active.y}
@@ -435,7 +464,6 @@ function GoldDiffChart({
         </span>
       </div>
 
-      {/* Clickable Key Turning Points Strip */}
       {swingNodes.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-zinc-200/70 pt-2.5 dark:border-zinc-800">
           <span className="inline-flex items-center gap-1 text-[11px] font-bold text-zinc-400">
@@ -496,22 +524,171 @@ function ChampionPortrait({
   );
 }
 
+function PlayerDeepBuildCard({
+  p,
+  sideColorCls,
+}: {
+  p: LolPlayerGameStats;
+  sideColorCls: string;
+}) {
+  const skillSummary = summarizeSkillPriority(p.abilities);
+  const skillCls: Record<'Q' | 'W' | 'E' | 'R', string> = {
+    Q: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+    W: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+    E: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+    R: 'bg-rose-500 text-white font-black shadow-2xs',
+  };
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-zinc-200/75 bg-zinc-50/90 p-3 dark:border-zinc-800 dark:bg-zinc-800/45">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className={`text-xs font-extrabold ${sideColorCls}`}>
+            {p.displayName} · {p.championNameCn}
+          </span>
+          {skillSummary && (
+            <span className="rounded-md bg-zinc-200/80 px-1.5 py-0.5 text-[10px] font-extrabold text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200">
+              {skillSummary}
+            </span>
+          )}
+        </div>
+        <span className="text-[11px] font-semibold text-zinc-500 tabular-nums dark:text-zinc-400">
+          眼位 {p.wardsPlaced}插 / {p.wardsDestroyed}排
+        </span>
+      </div>
+
+      {/* Runes Strip */}
+      {p.runes && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            title={
+              p.runes.keystoneDescCn
+                ? `${p.runes.keystoneNameCn}：${p.runes.keystoneDescCn}`
+                : p.runes.keystoneNameCn
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-2 py-1 text-[11px] font-bold text-amber-300 dark:bg-zinc-950"
+          >
+            {p.runes.keystoneIcon && (
+              <img
+                src={p.runes.keystoneIcon}
+                alt={p.runes.keystoneNameCn}
+                className="h-4 w-4 object-contain"
+              />
+            )}
+            <span>{p.runes.keystoneNameCn}</span>
+          </div>
+
+          {p.runes.subStyleNameCn && (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-zinc-200/75 px-2 py-1 text-[11px] font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+              {p.runes.subStyleIcon && (
+                <img
+                  src={p.runes.subStyleIcon}
+                  alt={p.runes.subStyleNameCn}
+                  className="h-3.5 w-3.5 object-contain"
+                />
+              )}
+              <span>副系·{p.runes.subStyleNameCn}</span>
+            </span>
+          )}
+
+          <div className="flex items-center gap-1">
+            {p.runes.perks.slice(1, 6).map((rk) => (
+              <img
+                key={rk.id}
+                src={rk.iconUrl}
+                alt={rk.nameCn}
+                title={rk.descCn ? `${rk.nameCn}：${rk.descCn}` : rk.nameCn}
+                className="h-5 w-5 cursor-help rounded-full bg-zinc-900 p-0.5 ring-1 ring-zinc-300/60 dark:ring-zinc-700"
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 1-18 Skill Leveling Order */}
+      {p.abilities && p.abilities.length > 0 && (
+        <div className="space-y-1">
+          <div className="text-[10px] font-semibold text-zinc-400">
+            1–{p.abilities.length} 级技能加点路径
+          </div>
+          <div className="grid grid-cols-9 gap-1 sm:grid-cols-18">
+            {p.abilities.map((ab, i) => (
+              <div
+                key={i}
+                title={`Lv.${i + 1} 点 ${ab}`}
+                className={`flex h-5 items-center justify-center rounded-md text-[10px] font-bold tabular-nums ${skillCls[ab]}`}
+              >
+                {ab}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Combat Stats */}
+      {p.combatStats && (
+        <div className="grid grid-cols-4 gap-1.5 border-t border-zinc-200/65 pt-2 text-center text-[11px] tabular-nums dark:border-zinc-700/65">
+          <div>
+            <span className="text-zinc-400">攻击/法强 </span>
+            <span className="font-bold text-zinc-800 dark:text-zinc-200">
+              {p.combatStats.attackDamage}/{p.combatStats.abilityPower}
+            </span>
+          </div>
+          <div>
+            <span className="text-zinc-400">护甲/魔抗 </span>
+            <span className="font-bold text-zinc-800 dark:text-zinc-200">
+              {p.combatStats.armor}/{p.combatStats.magicResistance}
+            </span>
+          </div>
+          <div>
+            <span className="text-zinc-400">分均经济 </span>
+            <span className="font-bold text-zinc-800 dark:text-zinc-200">
+              {p.gpm}/m
+            </span>
+          </div>
+          <div>
+            <span className="text-zinc-400">分均补刀 </span>
+            <span className="font-bold text-zinc-800 dark:text-zinc-200">
+              {p.cspm.toFixed(1)}/m
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function LaneMatchupRow({
   blueP,
   redP,
+  blueTeam,
+  redTeam,
+  onJumpRadar,
+  onInspectPlayer,
 }: {
   blueP: LolPlayerGameStats;
   redP: LolPlayerGameStats;
+  blueTeam: { code: string; name: string; logo: string };
+  redTeam: { code: string; name: string; logo: string };
+  onJumpRadar: (role: LolRole) => void;
+  onInspectPlayer?: (seed: LolPlayerSeed) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const diff = blueP.totalGold - redP.totalGold;
   const diffAbs = Math.abs(diff);
   const diffText = diffAbs < 100 ? '均势' : `+${(diffAbs / 1000).toFixed(1)}k`;
   const totalLaneGold = Math.max(1, blueP.totalGold + redP.totalGold);
   const blueShare = Math.round((blueP.totalGold / totalLaneGold) * 100);
 
+  const gd15 = blueP.goldDiffAt15;
+  const has15 = typeof gd15 === 'number';
+  const hasDeepBuild = Boolean(
+    blueP.runes || redP.runes || blueP.abilities?.length || redP.abilities?.length
+  );
+
   return (
     <div className="rounded-2xl border border-zinc-200/80 bg-white p-3 transition-colors hover:border-zinc-300/90 sm:p-4 dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_120px_1fr] md:items-center md:gap-3.5">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_134px_1fr] md:items-center md:gap-3.5">
         {/* Blue Player */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
@@ -521,19 +698,58 @@ function LaneMatchupRow({
                 nameCn={blueP.championNameCn}
                 ringCls="ring-sky-500/45"
               />
+              {blueP.runes?.keystoneIcon && (
+                <img
+                  src={blueP.runes.keystoneIcon}
+                  alt={blueP.runes.keystoneNameCn}
+                  title={`基石符文：${blueP.runes.keystoneNameCn}`}
+                  className="absolute -top-1 -left-1 h-5 w-5 rounded-full bg-zinc-950 p-0.5 ring-1 ring-white/25"
+                />
+              )}
               <span className="absolute -right-1 -bottom-1 rounded-md bg-zinc-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white tabular-nums ring-1 ring-white/20">
                 Lv.{blueP.level}
               </span>
             </div>
+
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="truncate text-sm font-extrabold text-zinc-900 sm:text-[15px] dark:text-white">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onInspectPlayer?.({
+                      playerId: blueP.esportsPlayerId,
+                      displayName: blueP.displayName,
+                      teamCode: blueTeam.code,
+                      teamName: blueTeam.name,
+                      teamLogo: blueTeam.logo,
+                      role: blueP.role,
+                      roleCn: blueP.roleCn,
+                      headshot: blueP.playerHeadshot,
+                    })
+                  }
+                  className="truncate text-sm font-extrabold text-zinc-900 hover:text-sky-600 hover:underline sm:text-[15px] dark:text-white dark:hover:text-sky-400"
+                >
                   {blueP.displayName}
-                </span>
+                </button>
                 <span className="truncate rounded-md bg-zinc-100 px-1.5 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                   {blueP.championNameCn}
                 </span>
+                <span className="rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-extrabold text-sky-700 tabular-nums dark:text-sky-300">
+                  {blueP.rating.toFixed(1)}
+                </span>
+                {blueP.isMvp && (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/18 px-1.5 py-0.5 text-[10px] font-black text-amber-700 ring-1 ring-amber-500/35 dark:text-amber-300">
+                    <Award className="h-2.5 w-2.5" />
+                    MVP
+                  </span>
+                )}
+                {blueP.isSvp && !blueP.isMvp && (
+                  <span className="rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-black text-violet-700 ring-1 ring-violet-500/30 dark:text-violet-300">
+                    SVP
+                  </span>
+                )}
               </div>
+
               <div className="mt-1 flex items-center gap-2.5 text-xs tabular-nums sm:text-[13px]">
                 <span className="font-black text-zinc-900 dark:text-zinc-100">
                   {blueP.kills} / {blueP.deaths} / {blueP.assists}
@@ -571,11 +787,11 @@ function LaneMatchupRow({
           </div>
         </div>
 
-        {/* Center Role Emblem & Gold Duel Pill */}
-        <div className="flex items-center justify-between gap-2 border-y border-dashed border-zinc-100 py-1.5 md:flex-col md:justify-center md:gap-1.5 md:border-y-0 md:py-0 dark:border-zinc-800">
-          <LolRoleBadge role={blueP.role} roleCn={blueP.roleCn} />
+        {/* Center Role Emblem, Final + @15min Gold Duel & Quick Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-dashed border-zinc-100 py-1.5 md:flex-col md:justify-center md:gap-1.5 md:border-y-0 md:py-0 dark:border-zinc-800">
+          <LolRoleBadge role={blueP.role} roleCn={blueP.roleCn} compact />
 
-          <div className="flex items-center gap-2 md:w-full md:flex-col md:gap-1">
+          <div className="flex items-center gap-1.5 md:w-full md:flex-col md:gap-1">
             <span
               className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums whitespace-nowrap ${
                 diff > 150
@@ -587,12 +803,61 @@ function LaneMatchupRow({
             >
               {diff > 150 ? `蓝 ${diffText}` : diff < -150 ? `红 ${diffText}` : '对位均势'}
             </span>
+
+            {has15 && (
+              <span
+                title={`15分钟对位补刀差：${
+                  (blueP.csDiffAt15 ?? 0) >= 0
+                    ? `蓝 +${blueP.csDiffAt15 ?? 0}刀`
+                    : `红 +${Math.abs(blueP.csDiffAt15 ?? 0)}刀`
+                }`}
+                className="text-[10.5px] font-bold text-zinc-400 tabular-nums whitespace-nowrap dark:text-zinc-500"
+              >
+                15&apos;{' '}
+                {Math.abs(gd15!) < 100
+                  ? '均势'
+                  : gd15! > 0
+                  ? `蓝+${gd15}G`
+                  : `红+${Math.abs(gd15!)}G`}
+              </span>
+            )}
+
             <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-zinc-100 md:flex dark:bg-zinc-800">
               <div style={{ width: `${blueShare}%` }} className="h-full bg-sky-500" />
               <div
                 style={{ width: `${100 - blueShare}%` }}
                 className="h-full bg-rose-500"
               />
+            </div>
+
+            <div className="flex items-center gap-1 pt-0.5">
+              <button
+                type="button"
+                onClick={() => onJumpRadar(blueP.role)}
+                title="查看该分路选手六边形对位图"
+                className="inline-flex items-center gap-0.5 rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10.5px] font-bold text-zinc-600 transition hover:bg-zinc-900 hover:text-white dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-100 dark:hover:text-zinc-950"
+              >
+                <Hexagon className="h-2.5 w-2.5" />
+                <span>六维</span>
+              </button>
+              {hasDeepBuild && (
+                <button
+                  type="button"
+                  onClick={() => setExpanded((v) => !v)}
+                  className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10.5px] font-bold transition ${
+                    expanded
+                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                      : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                  }`}
+                >
+                  <span>符文</span>
+                  <ChevronDown
+                    className={`h-2.5 w-2.5 transition-transform ${
+                      expanded ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -606,19 +871,58 @@ function LaneMatchupRow({
                 nameCn={redP.championNameCn}
                 ringCls="ring-rose-500/45"
               />
+              {redP.runes?.keystoneIcon && (
+                <img
+                  src={redP.runes.keystoneIcon}
+                  alt={redP.runes.keystoneNameCn}
+                  title={`基石符文：${redP.runes.keystoneNameCn}`}
+                  className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-zinc-950 p-0.5 ring-1 ring-white/25"
+                />
+              )}
               <span className="absolute -bottom-1 -left-1 rounded-md bg-zinc-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white tabular-nums ring-1 ring-white/20">
                 Lv.{redP.level}
               </span>
             </div>
+
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
-                <span className="truncate text-sm font-extrabold text-zinc-900 sm:text-[15px] dark:text-white">
-                  {redP.displayName}
+                {redP.isMvp && (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/18 px-1.5 py-0.5 text-[10px] font-black text-amber-700 ring-1 ring-amber-500/35 dark:text-amber-300">
+                    <Award className="h-2.5 w-2.5" />
+                    MVP
+                  </span>
+                )}
+                {redP.isSvp && !redP.isMvp && (
+                  <span className="rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-black text-violet-700 ring-1 ring-violet-500/30 dark:text-violet-300">
+                    SVP
+                  </span>
+                )}
+                <span className="rounded-md bg-rose-500/10 px-1.5 py-0.5 text-[11px] font-extrabold text-rose-600 tabular-nums dark:text-rose-300">
+                  {redP.rating.toFixed(1)}
                 </span>
                 <span className="truncate rounded-md bg-zinc-100 px-1.5 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                   {redP.championNameCn}
                 </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onInspectPlayer?.({
+                      playerId: redP.esportsPlayerId,
+                      displayName: redP.displayName,
+                      teamCode: redTeam.code,
+                      teamName: redTeam.name,
+                      teamLogo: redTeam.logo,
+                      role: redP.role,
+                      roleCn: redP.roleCn,
+                      headshot: redP.playerHeadshot,
+                    })
+                  }
+                  className="truncate text-sm font-extrabold text-zinc-900 hover:text-rose-600 hover:underline sm:text-[15px] dark:text-white dark:hover:text-rose-400"
+                >
+                  {redP.displayName}
+                </button>
               </div>
+
               <div className="mt-1 flex items-center gap-2.5 text-xs tabular-nums sm:text-[13px] md:justify-end">
                 <span className="font-black text-zinc-900 dark:text-zinc-100">
                   {redP.kills} / {redP.deaths} / {redP.assists}
@@ -656,6 +960,296 @@ function LaneMatchupRow({
           </div>
         </div>
       </div>
+
+      {/* Expandable Runes + 1-18 Skill Order + Combat Stats Drawer */}
+      <AnimatePresence initial={false}>
+        {expanded && hasDeepBuild && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="mt-3 grid grid-cols-1 gap-2.5 border-t border-zinc-100 pt-3 md:grid-cols-2 dark:border-zinc-800">
+              <PlayerDeepBuildCard
+                p={blueP}
+                sideColorCls="text-sky-600 dark:text-sky-400"
+              />
+              <PlayerDeepBuildCard
+                p={redP}
+                sideColorCls="text-rose-600 dark:text-rose-400"
+              />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function SeriesFearlessDraftView({
+  seriesGames,
+  teamA,
+  teamB,
+  currentGameNum,
+  isSpoilerLocked,
+  onSelectGameNum,
+  onRevealAll,
+}: {
+  seriesGames: LolSingleGameSummary[];
+  teamA: LolTeamSide;
+  teamB: LolTeamSide;
+  currentGameNum: number;
+  isSpoilerLocked: boolean;
+  onSelectGameNum: (num: number) => void;
+  onRevealAll: () => void;
+}) {
+  const visibleGames = useMemo(() => {
+    const sorted = [...seriesGames].sort((a, b) => a.gameNumber - b.gameNumber);
+    if (isSpoilerLocked) {
+      return sorted.filter((g) => g.gameNumber <= currentGameNum);
+    }
+    return sorted;
+  }, [seriesGames, isSpoilerLocked, currentGameNum]);
+
+  if (visibleGames.length === 0) {
+    return (
+      <div className="py-12 text-center text-sm text-zinc-400">
+        暂无系列赛英雄选用记录
+      </div>
+    );
+  }
+
+  const collectConsumedPool = (team: LolTeamSide) => {
+    const items: Array<{
+      gameNumber: number;
+      championId: string;
+      championNameCn: string;
+      championAvatar: string;
+      playerName: string;
+      roleCn: string;
+      won: boolean;
+      completed: boolean;
+    }> = [];
+
+    for (const g of visibleGames) {
+      const isBlue =
+        g.blueTeam.id === team.id ||
+        g.blueTeam.code.toUpperCase() === team.code.toUpperCase();
+      const isRed =
+        g.redTeam.id === team.id ||
+        g.redTeam.code.toUpperCase() === team.code.toUpperCase();
+      if (!isBlue && !isRed) continue;
+      const side: 'blue' | 'red' = isBlue ? 'blue' : 'red';
+      const roster = isBlue ? g.blueTeam.players : g.redTeam.players;
+      for (const p of roster) {
+        items.push({
+          gameNumber: g.gameNumber,
+          championId: p.championId,
+          championNameCn: p.championNameCn,
+          championAvatar: p.championAvatar,
+          playerName: p.displayName,
+          roleCn: p.roleCn,
+          won: g.winnerSide === side,
+          completed: g.state === 'completed',
+        });
+      }
+    }
+    return items;
+  };
+
+  const poolA = collectConsumedPool(teamA);
+  const poolB = collectConsumedPool(teamB);
+
+  return (
+    <div className="space-y-4">
+      {isSpoilerLocked && seriesGames.length > visibleGames.length && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-500/25 bg-violet-500/[0.06] px-3.5 py-2.5 text-xs text-violet-700 dark:text-violet-300">
+          <span>
+            防剧透已锁定：当前仅展示前 {currentGameNum} 局已选用英雄池，避免剧透后续局数
+          </span>
+          <button
+            type="button"
+            onClick={onRevealAll}
+            className="font-extrabold underline hover:opacity-80"
+          >
+            揭晓全系列赛 BP
+          </button>
+        </div>
+      )}
+
+      {/* Fearless Consumed Champion Pools */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {[
+          { team: teamA, pool: poolA, accent: 'ring-sky-500/40' },
+          { team: teamB, pool: poolB, accent: 'ring-rose-500/40' },
+        ].map(({ team, pool, accent }) => (
+          <div
+            key={team.code}
+            className="rounded-2xl border border-zinc-200/80 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                {team.logo && (
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 p-1">
+                    <img
+                      src={team.logo}
+                      alt={team.code}
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                )}
+                <span className="text-sm font-extrabold text-zinc-900 dark:text-white">
+                  {team.code} 已消耗英雄池
+                </span>
+              </div>
+              <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-bold text-zinc-600 tabular-nums dark:bg-zinc-800 dark:text-zinc-300">
+                共 {pool.length} 英雄
+              </span>
+            </div>
+
+            <div className="grid grid-cols-5 gap-2">
+              {pool.map((item, idx) => (
+                <div
+                  key={`${item.championId}-${idx}`}
+                  title={`第${item.gameNumber}局 · ${item.roleCn} ${item.playerName} (${item.championNameCn})`}
+                  className="flex flex-col items-center text-center"
+                >
+                  <div className="relative">
+                    <img
+                      src={item.championAvatar}
+                      alt={item.championNameCn}
+                      loading="lazy"
+                      className={`h-10 w-10 rounded-xl bg-zinc-900 object-cover ring-2 ${
+                        item.completed
+                          ? item.won
+                            ? 'ring-emerald-500/65'
+                            : 'opacity-75 ring-zinc-300 dark:ring-zinc-700'
+                          : accent
+                      }`}
+                    />
+                    <span className="absolute -top-1 -left-1 rounded-sm bg-zinc-900/90 px-1 text-[9px] font-extrabold text-white tabular-nums">
+                      G{item.gameNumber}
+                    </span>
+                  </div>
+                  <span className="mt-1 max-w-full truncate text-[10.5px] font-bold text-zinc-700 dark:text-zinc-300">
+                    {item.championNameCn}
+                  </span>
+                  <span className="max-w-full truncate text-[9.5px] text-zinc-400">
+                    {item.playerName}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Per-Game Draft & Side Selection Cards */}
+      <div className="space-y-2.5">
+        <div className="px-1 text-xs font-extrabold text-zinc-600 dark:text-zinc-300">
+          逐局阵容选边与 MVP 复盘（点击可切换至对应小局）
+        </div>
+
+        {visibleGames.map((g) => {
+          const allPlayers = [...g.blueTeam.players, ...g.redTeam.players];
+          const mvpPlayer = allPlayers.find((p) => p.isMvp);
+          const isCurrent = g.gameNumber === currentGameNum;
+
+          return (
+            <div
+              key={g.gameId}
+              onClick={() => onSelectGameNum(g.gameNumber)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectGameNum(g.gameNumber);
+                }
+              }}
+              className={`cursor-pointer rounded-2xl border p-3.5 transition ${
+                isCurrent
+                  ? 'border-zinc-900/40 bg-zinc-50/90 shadow-xs dark:border-zinc-500/50 dark:bg-zinc-800/60'
+                  : 'border-zinc-200/80 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900'
+              }`}
+            >
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-lg bg-zinc-900 px-2 py-0.5 font-extrabold text-white tabular-nums dark:bg-zinc-100 dark:text-zinc-950">
+                    第 {g.gameNumber} 局
+                  </span>
+                  <span className="font-semibold text-zinc-500 tabular-nums dark:text-zinc-400">
+                    {g.durationText}
+                  </span>
+                  {g.state === 'completed' && g.winnerSide && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+                        g.winnerSide === 'blue'
+                          ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                          : 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                      }`}
+                    >
+                      {g.winnerSide === 'blue' ? g.blueTeam.code : g.redTeam.code} 获胜
+                    </span>
+                  )}
+                </div>
+
+                {mvpPlayer && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
+                    <Award className="h-3 w-3" />
+                    <span>
+                      MVP {mvpPlayer.displayName} ({mvpPlayer.championNameCn}{' '}
+                      {mvpPlayer.rating.toFixed(1)})
+                    </span>
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+                <div className="flex items-center justify-between gap-2 sm:justify-start">
+                  <span className="w-12 shrink-0 text-xs font-extrabold text-sky-600 dark:text-sky-400">
+                    蓝·{g.blueTeam.code}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {g.blueTeam.players.map((p) => (
+                      <img
+                        key={p.participantId}
+                        src={p.championAvatar}
+                        alt={p.championNameCn}
+                        title={`${p.roleCn} ${p.displayName} · ${p.championNameCn} (${p.kills}/${p.deaths}/${p.assists})`}
+                        className="h-8 w-8 rounded-lg bg-zinc-900 object-cover ring-1 ring-sky-500/40"
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="text-center text-xs font-black text-zinc-400 tabular-nums">
+                  {g.blueTeam.totalKills} : {g.redTeam.totalKills}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 sm:flex-row-reverse sm:justify-start">
+                  <span className="w-12 shrink-0 text-right text-xs font-extrabold text-rose-600 dark:text-rose-400">
+                    红·{g.redTeam.code}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {g.redTeam.players.map((p) => (
+                      <img
+                        key={p.participantId}
+                        src={p.championAvatar}
+                        alt={p.championNameCn}
+                        title={`${p.roleCn} ${p.displayName} · ${p.championNameCn} (${p.kills}/${p.deaths}/${p.assists})`}
+                        className="h-8 w-8 rounded-lg bg-zinc-900 object-cover ring-1 ring-rose-500/40"
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -668,17 +1262,21 @@ export function LolDetailSheet({
   noSpoiler = false,
   selectedGameNum,
   onSelectGameNum,
+  onInspectTeam,
+  onInspectPlayer,
   onShareLink,
   copiedShare = false,
   onClose,
 }: LolDetailSheetProps) {
   const isMobile = useIsMobile();
   const dragControls = useDragControls();
-  const [tab, setTab] = useState<'lanes' | 'gold'>('lanes');
+  const [tab, setTab] = useState<LolDetailTab>('lanes');
+  const [radarFocusRole, setRadarFocusRole] = useState<LolRole | null>(null);
   const [spoilerRevealed, setSpoilerRevealed] = useState(false);
 
   const match = detail?.match ?? seedMatch;
   const activeGame = detail?.activeGame ?? null;
+  const seriesGames = detail?.seriesGames ?? (activeGame ? [activeGame] : []);
   const currentGameNum = selectedGameNum ?? detail?.activeGameNumber ?? 1;
   const isSpoilerLocked = Boolean(
     noSpoiler &&
@@ -690,6 +1288,7 @@ export function LolDetailSheet({
   useEffect(() => {
     if (seedMatch?.id) {
       setTab('lanes');
+      setRadarFocusRole(null);
       setSpoilerRevealed(false);
     }
   }, [seedMatch?.id]);
@@ -839,8 +1438,21 @@ export function LolDetailSheet({
               </div>
 
               <div className="relative mt-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:mt-3.5 sm:grid-cols-3">
-                <div className="flex min-w-0 flex-col items-center text-center">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 p-2 ring-1 ring-black/10 sm:h-14 sm:w-14 sm:p-2.5 md:h-16 md:w-16 dark:bg-zinc-800 dark:ring-white/10">
+                {/* Team A */}
+                <button
+                  type="button"
+                  disabled={!onInspectTeam || match.teamA.code === 'TBD'}
+                  onClick={() =>
+                    onInspectTeam?.({
+                      code: match.teamA.code,
+                      id: match.teamA.id,
+                      name: match.teamA.name,
+                      logo: match.teamA.logo,
+                    })
+                  }
+                  className="group flex min-w-0 flex-col items-center text-center disabled:cursor-default"
+                >
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 p-2 ring-1 ring-black/10 transition group-hover:scale-105 sm:h-14 sm:w-14 sm:p-2.5 md:h-16 md:w-16 dark:bg-zinc-800 dark:ring-white/10">
                     {match.teamA.logo && (
                       <img
                         src={match.teamA.logo}
@@ -849,13 +1461,13 @@ export function LolDetailSheet({
                       />
                     )}
                   </div>
-                  <span className="mt-1.5 text-sm font-extrabold text-zinc-900 sm:mt-2 sm:text-base dark:text-white">
+                  <span className="mt-1.5 text-sm font-extrabold text-zinc-900 group-hover:underline sm:mt-2 sm:text-base dark:text-white">
                     {match.teamA.code}
                   </span>
                   <span className="max-w-full truncate text-[11px] font-medium text-zinc-500 sm:max-w-[140px] sm:text-xs dark:text-zinc-400">
                     {match.teamA.name}
                   </span>
-                </div>
+                </button>
 
                 <div className="flex flex-col items-center justify-center px-1">
                   {isSpoilerLocked ? (
@@ -892,8 +1504,21 @@ export function LolDetailSheet({
                   </span>
                 </div>
 
-                <div className="flex min-w-0 flex-col items-center text-center">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 p-2 ring-1 ring-black/10 sm:h-14 sm:w-14 sm:p-2.5 md:h-16 md:w-16 dark:bg-zinc-800 dark:ring-white/10">
+                {/* Team B */}
+                <button
+                  type="button"
+                  disabled={!onInspectTeam || match.teamB.code === 'TBD'}
+                  onClick={() =>
+                    onInspectTeam?.({
+                      code: match.teamB.code,
+                      id: match.teamB.id,
+                      name: match.teamB.name,
+                      logo: match.teamB.logo,
+                    })
+                  }
+                  className="group flex min-w-0 flex-col items-center text-center disabled:cursor-default"
+                >
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 p-2 ring-1 ring-black/10 transition group-hover:scale-105 sm:h-14 sm:w-14 sm:p-2.5 md:h-16 md:w-16 dark:bg-zinc-800 dark:ring-white/10">
                     {match.teamB.logo && (
                       <img
                         src={match.teamB.logo}
@@ -902,25 +1527,24 @@ export function LolDetailSheet({
                       />
                     )}
                   </div>
-                  <span className="mt-1.5 text-sm font-extrabold text-zinc-900 sm:mt-2 sm:text-base dark:text-white">
+                  <span className="mt-1.5 text-sm font-extrabold text-zinc-900 group-hover:underline sm:mt-2 sm:text-base dark:text-white">
                     {match.teamB.code}
                   </span>
                   <span className="max-w-full truncate text-[11px] font-medium text-zinc-500 sm:max-w-[140px] sm:text-xs dark:text-zinc-400">
                     {match.teamB.name}
                   </span>
-                </div>
+                </button>
               </div>
 
-              {/* Game Number Switcher + Sub-View Tabs */}
-              <div className="relative mt-3 flex flex-col gap-2 sm:mt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5">
+              {/* Game Number Switcher + 4 Sub-View Tabs */}
+              <div className="relative mt-3 flex flex-col gap-2 sm:mt-4 lg:flex-row lg:items-center lg:justify-between">
                 {totalSlots > 0 && (
-                  <div className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto rounded-2xl bg-zinc-100 p-1 sm:w-auto dark:bg-zinc-800">
+                  <div className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto rounded-2xl bg-zinc-100 p-1 lg:w-auto dark:bg-zinc-800">
                     {Array.from({ length: totalSlots }).map((_, idx) => {
                       const num = idx + 1;
                       const nav = detail?.gamesNav?.find((g) => g.number === num);
                       const realPlayable =
                         nav?.state === 'completed' || nav?.state === 'inProgress';
-                      // When spoiler-locked, keep ALL BO3/BO5 tabs enabled so Game 4/5 never spoils sweeps!
                       const clickable = isSpoilerLocked ? true : Boolean(realPlayable);
                       const active = currentGameNum === num;
                       return (
@@ -929,7 +1553,7 @@ export function LolDetailSheet({
                           type="button"
                           disabled={!clickable}
                           onClick={() => onSelectGameNum(num)}
-                          className={`relative flex-1 rounded-xl px-2.5 py-1 text-center text-xs font-bold whitespace-nowrap transition-colors sm:flex-none sm:px-3.5 sm:py-1.5 sm:text-[13px] ${
+                          className={`relative flex-1 rounded-xl px-2.5 py-1 text-center text-xs font-bold whitespace-nowrap transition-colors lg:flex-none lg:px-3.5 lg:py-1.5 lg:text-[13px] ${
                             active
                               ? 'text-zinc-900 dark:text-white'
                               : clickable
@@ -951,10 +1575,12 @@ export function LolDetailSheet({
                   </div>
                 )}
 
-                <div className="grid w-full grid-cols-2 rounded-2xl bg-zinc-100 p-1 sm:inline-flex sm:w-auto dark:bg-zinc-800">
+                <div className="grid w-full grid-cols-4 rounded-2xl bg-zinc-100 p-1 lg:inline-flex lg:w-auto dark:bg-zinc-800">
                   {[
-                    { id: 'lanes' as const, label: '分路对位 & 出装', icon: Swords },
-                    { id: 'gold' as const, label: '经济曲线 & 龙魂', icon: Activity },
+                    { id: 'lanes' as const, label: '分路对位', icon: Swords },
+                    { id: 'radar' as const, label: '选手六维', icon: Hexagon },
+                    { id: 'gold' as const, label: '经济龙魂', icon: Activity },
+                    { id: 'draft' as const, label: '全局 BP', icon: Layers },
                   ].map((item) => {
                     const Icon = item.icon;
                     const active = tab === item.id;
@@ -963,7 +1589,7 @@ export function LolDetailSheet({
                         key={item.id}
                         type="button"
                         onClick={() => setTab(item.id)}
-                        className={`relative flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors sm:px-3.5 sm:py-1.5 sm:text-[13px] ${
+                        className={`relative flex items-center justify-center gap-1 rounded-xl px-2 py-1 text-xs font-bold whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-[13px] ${
                           active
                             ? 'text-zinc-900 dark:text-white'
                             : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -976,7 +1602,7 @@ export function LolDetailSheet({
                             className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
                           />
                         )}
-                        <Icon className="relative z-10 h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                        <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />
                         <span className="relative z-10">{item.label}</span>
                       </button>
                     );
@@ -1032,7 +1658,7 @@ export function LolDetailSheet({
                 </div>
               ) : (
                 <div className="space-y-3.5 sm:space-y-4">
-                  {/* Blue vs Red Game Header Strip + Dragon Sequence */}
+                  {/* Blue vs Red Game Header Strip + VOD Timestamp Jump + Dragon Sequence */}
                   <div className="space-y-2.5 rounded-2xl bg-zinc-100/85 px-3.5 py-3 text-xs tabular-nums sm:px-4 dark:bg-zinc-800/75">
                     <div className="space-y-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5 sm:space-y-0 sm:text-[13px]">
                       <div className="flex items-center justify-between gap-2 sm:justify-start sm:gap-3">
@@ -1045,9 +1671,37 @@ export function LolDetailSheet({
                         </span>
                       </div>
 
-                      <div className="border-y border-zinc-200/70 py-1 text-center text-[11px] font-bold text-zinc-500 sm:border-y-0 sm:py-0 sm:text-xs dark:border-zinc-700/70 dark:text-zinc-400">
-                        游戏时长 {activeGame.durationText}
-                        {activeGame.patchVersion ? ` · 版本 v${activeGame.patchVersion}` : ''}
+                      <div className="flex flex-wrap items-center justify-center gap-2 border-y border-zinc-200/70 py-1 text-center text-[11px] font-bold text-zinc-500 sm:border-y-0 sm:py-0 sm:text-xs dark:border-zinc-700/70 dark:text-zinc-400">
+                        <span>
+                          时长 {activeGame.durationText}
+                          {activeGame.patchVersion ? ` · v${activeGame.patchVersion}` : ''}
+                        </span>
+
+                        {activeGame.vod && (
+                          <div className="inline-flex items-center gap-1.5">
+                            {activeGame.vod.provider !== 'Bilibili' && (
+                              <a
+                                href={activeGame.vod.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="跳转至本小局官方录像开场时间点"
+                                className="inline-flex items-center gap-1 rounded-full bg-zinc-900 px-2.5 py-0.5 text-[11px] font-extrabold text-white transition hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-950"
+                              >
+                                <PlayCircle className="h-3 w-3" />
+                                <span>空降录像</span>
+                              </a>
+                            )}
+                            <a
+                              href={activeGame.vod.bilibiliSearchUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-0.5 rounded-full border border-zinc-300/80 bg-white px-2 py-0.5 text-[11px] font-bold text-zinc-700 transition hover:border-pink-400 hover:text-pink-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-pink-400"
+                            >
+                              <span>B站录像</span>
+                              <ExternalLink className="h-2.5 w-2.5" />
+                            </a>
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex items-center justify-between gap-2 sm:justify-end sm:gap-3">
@@ -1082,16 +1736,52 @@ export function LolDetailSheet({
 
                   {tab === 'lanes' ? (
                     <div className="space-y-3">
-                      <div className="flex items-center justify-between px-1 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                        <span>蓝色方五路选手</span>
-                        <span>悬停或轻触装备图标查看中文属性与造价</span>
+                      <div className="flex flex-wrap items-center justify-between gap-1 px-1 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                        <span>点击选手名看近期状态 · 点击「符文」展开基石与 1–18 级加点</span>
+                        <span>悬停装备或符文查看中文属性</span>
                       </div>
                       {activeGame.blueTeam.players.map((bp, idx) => {
                         const rp = activeGame.redTeam.players[idx];
                         if (!rp) return null;
-                        return <LaneMatchupRow key={bp.participantId} blueP={bp} redP={rp} />;
+                        return (
+                          <LaneMatchupRow
+                            key={bp.participantId}
+                            blueP={bp}
+                            redP={rp}
+                            blueTeam={activeGame.blueTeam}
+                            redTeam={activeGame.redTeam}
+                            onJumpRadar={(role) => {
+                              setRadarFocusRole(role);
+                              setTab('radar');
+                            }}
+                            onInspectPlayer={onInspectPlayer}
+                          />
+                        );
                       })}
                     </div>
+                  ) : tab === 'radar' ? (
+                    <LolPlayerRadar
+                      activeGame={activeGame}
+                      seriesGames={seriesGames}
+                      teamA={match.teamA}
+                      teamB={match.teamB}
+                      isSpoilerLocked={isSpoilerLocked}
+                      focusRole={radarFocusRole}
+                      onInspectPlayer={onInspectPlayer}
+                    />
+                  ) : tab === 'draft' ? (
+                    <SeriesFearlessDraftView
+                      seriesGames={seriesGames}
+                      teamA={match.teamA}
+                      teamB={match.teamB}
+                      currentGameNum={currentGameNum}
+                      isSpoilerLocked={isSpoilerLocked}
+                      onSelectGameNum={(num) => {
+                        onSelectGameNum(num);
+                        setTab('lanes');
+                      }}
+                      onRevealAll={() => setSpoilerRevealed(true)}
+                    />
                   ) : (
                     <div className="space-y-4">
                       <GoldDiffChart

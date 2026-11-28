@@ -23,7 +23,9 @@ import type {
 import type {
   LolMatchCardData,
   LolMatchDetailResponse,
+  LolPlayerSeed,
   LolRegionFilter,
+  LolTeamHubSeed,
 } from './types/lol';
 import type {
   NormalizedSoccerMatch,
@@ -67,6 +69,8 @@ import { LolRegionStrip } from './components/LolRegionStrip';
 import { LolMatchCard } from './components/LolMatchCard';
 import { LolDetailSheet } from './components/LolDetailSheet';
 import { LolStandingsView } from './components/LolStandingsView';
+import { LolTeamSheet } from './components/LolTeamSheet';
+import { LolPlayerSheet } from './components/LolPlayerSheet';
 import { SoccerLeagueStrip } from './components/SoccerLeagueStrip';
 import { SoccerMatchCard } from './components/SoccerMatchCard';
 import { SoccerDetailSheet } from './components/SoccerDetailSheet';
@@ -96,6 +100,7 @@ interface InitialUrlState {
   soccerClubId: string | null;
   lolMatchId: string | null;
   lolGameNum: number | undefined;
+  lolTeamCode: string | null;
   nbaTeamAbbr: string | null;
 }
 
@@ -112,6 +117,7 @@ function parseInitialUrl(): InitialUrlState {
       soccerClubId: null,
       lolMatchId: null,
       lolGameNum: undefined,
+      lolTeamCode: null,
       nbaTeamAbbr: null,
     };
   }
@@ -153,6 +159,8 @@ function parseInitialUrl(): InitialUrlState {
   const rawTeam = sp.get('team');
   const nbaTeamAbbr =
     sport === 'nba' && rawTeam ? rawTeam.trim().toUpperCase() : null;
+  const lolTeamCode =
+    sport === 'lol' && rawTeam ? rawTeam.trim().toUpperCase() : null;
 
   return {
     sport,
@@ -165,6 +173,7 @@ function parseInitialUrl(): InitialUrlState {
     soccerClubId,
     lolMatchId,
     lolGameNum,
+    lolTeamCode,
     nbaTeamAbbr,
   };
 }
@@ -387,6 +396,12 @@ export function App() {
   );
   const [selectedLolGameNum, setSelectedLolGameNum] = useState<number | undefined>(
     initUrl.lolGameNum
+  );
+  const [inspectedLolTeam, setInspectedLolTeam] = useState<LolTeamHubSeed | null>(() =>
+    initUrl.lolTeamCode ? { code: initUrl.lolTeamCode } : null
+  );
+  const [inspectedLolPlayer, setInspectedLolPlayer] = useState<LolPlayerSeed | null>(
+    null
   );
 
   const openLolMatchDetail = useCallback(
@@ -709,6 +724,16 @@ export function App() {
     if (updated) setSelectedLolMatch(updated);
   }, [lolSched, selectedLolMatch?.id]);
 
+  const openLolMatchById = useCallback(
+    (matchId: string, explicitGameNum?: number) => {
+      const known = (lolSched?.matches ?? []).find((m) => m.id === matchId);
+      setInspectedLolPlayer(null);
+      setInspectedLolTeam(null);
+      openLolMatchDetail(known ?? makePlaceholderLolMatch(matchId), explicitGameNum);
+    },
+    [lolSched, openLolMatchDetail]
+  );
+
   const {
     data: lolStandings,
     loading: lolStandingsLoading,
@@ -742,6 +767,8 @@ export function App() {
       if (selectedLolMatch?.id) {
         nextSp.set('match', selectedLolMatch.id);
         if (selectedLolGameNum) nextSp.set('g', String(selectedLolGameNum));
+      } else if (inspectedLolTeam?.code) {
+        nextSp.set('team', inspectedLolTeam.code);
       }
     }
 
@@ -765,6 +792,7 @@ export function App() {
     lolRegion,
     selectedLolMatch?.id,
     selectedLolGameNum,
+    inspectedLolTeam?.code,
   ]);
 
   const copyShareLink = useCallback(async () => {
@@ -2050,6 +2078,7 @@ export function App() {
                           onSelect={(chosen) => openLolMatchDetail(chosen)}
                           isFavoriteTeam={isFavoriteLol}
                           onToggleFavorite={toggleFavorite}
+                          onInspectTeam={setInspectedLolTeam}
                         />
                       ))}
                     </div>
@@ -2076,6 +2105,7 @@ export function App() {
                           onSelect={(chosen) => openLolMatchDetail(chosen)}
                           isFavoriteTeam={isFavoriteLol}
                           onToggleFavorite={toggleFavorite}
+                          onInspectTeam={setInspectedLolTeam}
                         />
                       ))}
                     </div>
@@ -2117,6 +2147,7 @@ export function App() {
             isFavoriteTeam={isFavoriteLol}
             onToggleFavorite={toggleFavorite}
             onSelectMatch={(chosen) => openLolMatchDetail(chosen)}
+            onInspectTeam={setInspectedLolTeam}
           />
         )}
       </main>
@@ -2129,7 +2160,7 @@ export function App() {
           <span className="text-zinc-300 dark:text-zinc-700">/</span>
           <span>©️Galaxy_Ron</span>
           <span className="rounded-full border border-zinc-200/80 bg-zinc-100/80 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-            v1.8.0
+            v1.9.0
           </span>
         </div>
       </footer>
@@ -2197,7 +2228,7 @@ export function App() {
         onClose={() => setInspectedSoccerClub(null)}
       />
 
-      {/* LOL 5v5 Lane & Gold Detail Sheet */}
+      {/* LOL 5v5 Lane, Hexagon Radar, Fearless BP & Gold Detail Sheet */}
       <LolDetailSheet
         seedMatch={selectedLolMatch}
         detail={lolDetail}
@@ -2206,12 +2237,35 @@ export function App() {
         noSpoiler={noSpoiler}
         selectedGameNum={selectedLolGameNum}
         onSelectGameNum={(num) => setSelectedLolGameNum(num)}
+        onInspectTeam={setInspectedLolTeam}
+        onInspectPlayer={setInspectedLolPlayer}
         onShareLink={copyShareLink}
         copiedShare={copiedShare}
         onClose={() => {
           setSelectedLolMatch(null);
           setSelectedLolGameNum(undefined);
         }}
+      />
+
+      {/* LOL Team Hub Sheet (z-[55]) */}
+      <LolTeamSheet
+        seed={inspectedLolTeam}
+        noSpoiler={noSpoiler}
+        isFavoriteTeam={isFavoriteLol}
+        onToggleFavorite={toggleFavorite}
+        onSelectMatchId={(id) => openLolMatchById(id)}
+        onInspectPlayer={setInspectedLolPlayer}
+        onSwitchTeam={setInspectedLolTeam}
+        onShareLink={copyShareLink}
+        copiedShare={copiedShare}
+        onClose={() => setInspectedLolTeam(null)}
+      />
+
+      {/* LOL Player Multi-Game Hexagon & Trend Sheet (z-[60]) */}
+      <LolPlayerSheet
+        seed={inspectedLolPlayer}
+        onSelectMatchGame={(matchId, gameNum) => openLolMatchById(matchId, gameNum)}
+        onClose={() => setInspectedLolPlayer(null)}
       />
 
       {/* Account Auth & Favorite Teams Modal */}

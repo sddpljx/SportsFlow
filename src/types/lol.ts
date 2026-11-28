@@ -72,10 +72,48 @@ export interface LolPlayerItem {
   totalGold?: number;
 }
 
+export interface LolRunePerkItem {
+  id: number;
+  nameCn: string;
+  descCn?: string;
+  iconUrl: string;
+}
+
+export interface LolPlayerRunes {
+  keystoneId: number;
+  keystoneNameCn: string;
+  keystoneDescCn?: string;
+  keystoneIcon: string;
+  primaryStyleNameCn: string;
+  primaryStyleIcon: string;
+  subStyleNameCn?: string;
+  subStyleIcon?: string;
+  perks: LolRunePerkItem[];
+}
+
+export interface LolPlayerCombatStats {
+  attackDamage: number;
+  abilityPower: number;
+  armor: number;
+  magicResistance: number;
+  attackSpeed: number;
+  criticalChance: number;
+  lifeSteal: number;
+  tenacity: number;
+}
+
+/**
+ * Six-axis normalized scores (0..100), ordered clockwise starting at 12 o'clock:
+ * [输出转化, 团战参团, 生存KDA, 发育效率, 对线压制, 视野控制]
+ */
+export type LolRadarAxes = [number, number, number, number, number, number];
+
 export interface LolPlayerGameStats {
   participantId: number;
+  esportsPlayerId?: string;
   summonerName: string;
   displayName: string;
+  playerHeadshot?: string;
   role: LolRole;
   roleCn: string;
   championId: string;
@@ -87,9 +125,28 @@ export interface LolPlayerGameStats {
   assists: number;
   creepScore: number;
   totalGold: number;
+  gpm: number;
+  cspm: number;
+  goldShare: number; // 0..100
   damageShare: number; // 0..100
+  damageConversion: number; // e.g. 125 (%)
   killParticipation: number; // 0..100
+  wardsPlaced: number;
+  wardsDestroyed: number;
+  visionPerMin: number;
+  goldAt15?: number;
+  csAt15?: number;
+  goldDiffAt15?: number;
+  csDiffAt15?: number;
+  levelDiffAt15?: number;
+  rating: number; // 0..10.0
+  isMvp?: boolean;
+  isSvp?: boolean;
+  radarAxes: LolRadarAxes;
   items: LolPlayerItem[];
+  runes?: LolPlayerRunes;
+  abilities?: ('Q' | 'W' | 'E' | 'R')[];
+  combatStats?: LolPlayerCombatStats;
 }
 
 export interface LolGoldDiffPoint {
@@ -102,12 +159,23 @@ export interface LolGoldDiffPoint {
   eventSide?: 'blue' | 'red';
 }
 
+export interface LolGameVod {
+  provider: string;
+  locale: string;
+  url: string;
+  startSec?: number;
+  bilibiliSearchUrl: string;
+}
+
 export interface LolSingleGameSummary {
   gameId: string;
   gameNumber: number;
   state: 'completed' | 'inProgress' | 'unstarted' | 'unneeded';
   durationText: string;
+  durationMinutes?: number;
   patchVersion?: string;
+  winnerSide?: 'blue' | 'red';
+  vod?: LolGameVod;
   blueTeam: {
     id: string;
     code: string;
@@ -150,6 +218,7 @@ export interface LolMatchDetailResponse {
   gamesNav: LolGameNavItem[];
   activeGameNumber: number;
   activeGame: LolSingleGameSummary | null;
+  seriesGames?: LolSingleGameSummary[];
   fetchedAt: string;
 }
 
@@ -212,5 +281,161 @@ export interface LolStandingsResponse {
   lpl: LolLeagueStandingsBlock;
   lck: LolLeagueStandingsBlock;
   worlds: LolLeagueStandingsBlock;
+  fetchedAt: string;
+}
+
+// ============================================================
+// LOL Team Hub & Player Recent Form / Hexagon Profile Types
+// ============================================================
+export interface LolTeamHubSeed {
+  code: string;
+  id?: string;
+  name?: string;
+  logo?: string;
+}
+
+export interface LolSignatureChampion {
+  championId: string;
+  championNameCn: string;
+  championAvatar: string;
+  games: number;
+  wins: number;
+}
+
+export interface LolTeamRosterMember {
+  id: string;
+  summonerName: string;
+  fullName?: string;
+  headshot?: string;
+  role: LolRole;
+  roleCn: string;
+  isStarter: boolean;
+  recentGames?: number;
+  recentKda?: string;
+  recentAvgRating?: number;
+  signatureChampions?: LolSignatureChampion[];
+}
+
+export interface LolTeamScheduleItem {
+  id: string;
+  beijingDate: string;
+  beijingTime: string;
+  state: LolMatchState;
+  leagueName: string;
+  blockName: string;
+  bestOf: number;
+  opponentCode: string;
+  opponentName: string;
+  opponentLogo: string;
+  teamWins: number;
+  oppWins: number;
+  result?: 'W' | 'L';
+}
+
+export interface LolTeamHubResponse {
+  team: {
+    id: string;
+    code: string;
+    name: string;
+    logo: string;
+    leagueName: string;
+    regionCn?: string;
+    standingSummary?: string;
+    recordSummary?: string;
+  };
+  starters: LolTeamRosterMember[];
+  subs: LolTeamRosterMember[];
+  recentMatches: LolTeamScheduleItem[];
+  upcomingMatches: LolTeamScheduleItem[];
+  fetchedAt: string;
+}
+
+export interface LolPlayerSeed {
+  playerId?: string;
+  displayName: string;
+  teamCode: string;
+  teamName?: string;
+  teamLogo?: string;
+  role?: LolRole;
+  roleCn?: string;
+  headshot?: string;
+}
+
+export interface LolPlayerTrendGameItem {
+  matchId: string;
+  gameId: string;
+  gameNumber: number;
+  beijingDate: string;
+  leagueName: string;
+  opponentCode: string;
+  opponentLogo: string;
+  side: 'blue' | 'red';
+  win: boolean;
+  durationText: string;
+  championId: string;
+  championNameCn: string;
+  championAvatar: string;
+  kills: number;
+  deaths: number;
+  assists: number;
+  kda: number;
+  gpm: number;
+  cspm: number;
+  damageShare: number;
+  killParticipation: number;
+  goldDiffAt15?: number;
+  wardsPlaced: number;
+  wardsDestroyed: number;
+  rating: number;
+  isMvp?: boolean;
+  isSvp?: boolean;
+  keystoneIcon?: string;
+  keystoneNameCn?: string;
+  items: LolPlayerItem[];
+}
+
+export interface LolPlayerChampionPoolItem {
+  championId: string;
+  championNameCn: string;
+  championAvatar: string;
+  games: number;
+  wins: number;
+  avgKda: number;
+  avgRating: number;
+}
+
+export interface LolPlayerTrendResponse {
+  player: {
+    id?: string;
+    displayName: string;
+    fullName?: string;
+    headshot?: string;
+    teamCode: string;
+    teamName: string;
+    teamLogo: string;
+    role: LolRole;
+    roleCn: string;
+  };
+  summary: {
+    gamesCount: number;
+    wins: number;
+    winPct: number;
+    avgKills: number;
+    avgDeaths: number;
+    avgAssists: number;
+    avgKda: number;
+    avgGpm: number;
+    avgCspm: number;
+    avgDamageShare: number;
+    avgKillParticipation: number;
+    avgGoldDiffAt15: number | null;
+    avgVisionPerMin: number;
+    avgRating: number;
+    mvpCount: number;
+    svpCount: number;
+    radarAxes: LolRadarAxes;
+  };
+  championPool: LolPlayerChampionPoolItem[];
+  games: LolPlayerTrendGameItem[];
   fetchedAt: string;
 }

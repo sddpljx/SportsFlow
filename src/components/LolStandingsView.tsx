@@ -7,6 +7,7 @@ import type {
   LolMatchCardData,
   LolStandingGroup,
   LolStandingsResponse,
+  LolTeamHubSeed,
 } from '../types/lol';
 import type { FavoriteTeam } from '../types/user';
 
@@ -18,16 +19,19 @@ interface LolStandingsViewProps {
   isFavoriteTeam?: (teamKey: string) => boolean;
   onToggleFavorite?: (team: FavoriteTeam) => void;
   onSelectMatch?: (match: LolMatchCardData) => void;
+  onInspectTeam?: (seed: LolTeamHubSeed) => void;
 }
 
 function GroupCard({
   group,
   isFavoriteTeam,
   onToggleFavorite,
+  onInspectTeam,
 }: {
   group: LolStandingGroup;
   isFavoriteTeam?: (teamKey: string) => boolean;
   onToggleFavorite?: (team: FavoriteTeam) => void;
+  onInspectTeam?: (seed: LolTeamHubSeed) => void;
 }) {
   return (
     <div className="overflow-hidden rounded-3xl border border-zinc-200/85 bg-white shadow-2xs dark:border-zinc-800 dark:bg-zinc-900">
@@ -78,7 +82,19 @@ function GroupCard({
                       {row.ordinal}
                     </span>
 
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-zinc-900 p-1.5 ring-1 ring-black/10 sm:h-9 sm:w-9 dark:bg-zinc-800 dark:ring-white/10">
+                    <button
+                      type="button"
+                      disabled={!onInspectTeam || row.team.code === 'TBD'}
+                      onClick={() =>
+                        onInspectTeam?.({
+                          code: row.team.code,
+                          id: row.team.id,
+                          name: row.team.name,
+                          logo: row.team.logo,
+                        })
+                      }
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-zinc-900 p-1.5 ring-1 ring-black/10 transition hover:scale-105 disabled:cursor-default sm:h-9 sm:w-9 dark:bg-zinc-800 dark:ring-white/10"
+                    >
                       {row.team.logo && (
                         <img
                           src={row.team.logo}
@@ -87,13 +103,25 @@ function GroupCard({
                           className="h-full w-full object-contain"
                         />
                       )}
-                    </div>
+                    </button>
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-extrabold whitespace-nowrap text-zinc-900 sm:text-[15px] dark:text-zinc-50">
+                        <button
+                          type="button"
+                          disabled={!onInspectTeam || row.team.code === 'TBD'}
+                          onClick={() =>
+                            onInspectTeam?.({
+                              code: row.team.code,
+                              id: row.team.id,
+                              name: row.team.name,
+                              logo: row.team.logo,
+                            })
+                          }
+                          className="text-sm font-extrabold whitespace-nowrap text-zinc-900 hover:underline disabled:cursor-default disabled:no-underline sm:text-[15px] dark:text-zinc-50"
+                        >
                           {row.team.code}
-                        </span>
+                        </button>
                         {onToggleFavorite && row.team.code && row.team.code !== 'TBD' && (
                           <button
                             type="button"
@@ -391,6 +419,7 @@ export function LolStandingsView({
   isFavoriteTeam,
   onToggleFavorite,
   onSelectMatch,
+  onInspectTeam,
 }: LolStandingsViewProps) {
   const [league, setLeague] = useState<'lpl' | 'lck' | 'worlds'>('lpl');
   const [subMode, setSubMode] = useState<'groups' | 'bracket'>('groups');
@@ -534,6 +563,7 @@ export function LolStandingsView({
               group={grp}
               isFavoriteTeam={isFavoriteTeam}
               onToggleFavorite={onToggleFavorite}
+              onInspectTeam={onInspectTeam}
             />
           ))}
         </div>
