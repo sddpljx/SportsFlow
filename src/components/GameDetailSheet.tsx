@@ -510,10 +510,10 @@ function PlayerTable({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* 1. Top 3 Team Impact Stars Banner */}
       {topImpactStars.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2 px-0.5">
             <div className="flex items-center gap-1.5 text-xs font-bold whitespace-nowrap text-zinc-700 dark:text-zinc-200">
               <Award className="h-4 w-4 shrink-0 text-amber-500" />
@@ -536,7 +536,7 @@ function PlayerTable({
                 <div
                   key={`star-${p.id}`}
                   onClick={() => openPlayerCard(p)}
-                  className={`relative min-w-[232px] shrink-0 snap-start overflow-hidden rounded-2xl border border-zinc-200/80 bg-zinc-50/65 p-3 transition sm:min-w-0 sm:p-3.5 dark:border-zinc-800 dark:bg-zinc-800/45 ${
+                  className={`relative min-w-[228px] shrink-0 snap-start overflow-hidden rounded-2xl border border-zinc-200/80 bg-zinc-50/65 px-3 py-2.5 transition sm:min-w-0 sm:px-3.5 sm:py-2.5 dark:border-zinc-800 dark:bg-zinc-800/45 ${
                     canInspect
                       ? 'cursor-pointer hover:border-zinc-300 hover:bg-white dark:hover:border-zinc-700 dark:hover:bg-zinc-800/80'
                       : ''
@@ -555,7 +555,7 @@ function PlayerTable({
                         src={p.headshot}
                         nameCn={p.nameCn}
                         teamColor={team.color}
-                        sizeClass="h-11 w-11"
+                        sizeClass="h-10 w-10"
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
@@ -588,7 +588,7 @@ function PlayerTable({
                     </span>
                   </div>
 
-                  <div className="relative mt-3 flex items-baseline justify-between border-t border-zinc-200/60 pt-2.5 tabular-nums dark:border-zinc-700/60">
+                  <div className="relative mt-2 flex items-baseline justify-between border-t border-zinc-200/60 pt-2 tabular-nums dark:border-zinc-700/60">
                     <div className="flex items-baseline gap-2.5">
                       <div>
                         <span className="score-display text-xl font-black text-zinc-950 dark:text-white">
@@ -824,14 +824,14 @@ export function GameDetailSheet({
               </div>
             )}
 
-            {/* Match Scoreboard Hero */}
+            {/* Compact Broadcast Match Scoreboard Hero */}
             <div
               onPointerDown={(e) => {
                 if (isMobile && !(e.target as HTMLElement).closest('button')) {
                   dragControls.start(e);
                 }
               }}
-              className="relative shrink-0 overflow-x-clip border-b border-zinc-100 px-3.5 pt-2 pb-3 sm:px-5 md:px-6 md:pt-5 md:pb-4 dark:border-zinc-800"
+              className="relative shrink-0 overflow-x-clip border-b border-zinc-100 px-3.5 pt-2 pb-2.5 sm:px-5 md:px-5 md:pt-3 md:pb-2.5 dark:border-zinc-800"
             >
               {/* Ambient dual-team hero wash */}
               <div
@@ -841,121 +841,125 @@ export function GameDetailSheet({
                 }}
               />
 
-              <div className="absolute top-2 right-3 z-20 flex items-center gap-1.5 sm:top-3.5 sm:right-4">
-                {onShareLink && (
-                  <button
-                    type="button"
-                    onClick={onShareLink}
-                    title="复制本场战报链接"
-                    className="inline-flex h-8 items-center gap-1 rounded-full bg-zinc-100 px-2.5 text-xs font-bold text-zinc-600 transition hover:bg-zinc-200 hover:text-zinc-900 sm:h-9 sm:px-3 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
-                  >
-                    {copiedShare ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-500" />
-                        <span className="hidden sm:inline">已复制</span>
-                      </>
-                    ) : (
-                      <>
-                        <Share2 className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">分享</span>
-                      </>
-                    )}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="关闭详情"
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 sm:h-9 sm:w-9 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="relative flex flex-wrap items-center justify-center gap-1.5 px-16 text-xs font-semibold text-zinc-500 sm:gap-2 sm:px-24 dark:text-zinc-400">
-                {game.tournamentNote && (
-                  <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-extrabold whitespace-nowrap text-amber-700 ring-1 ring-amber-500/30 dark:text-amber-300">
-                    {game.tournamentNote}
-                  </span>
-                )}
-                {activeReplay ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 font-bold whitespace-nowrap text-amber-700 tabular-nums sm:px-3 sm:py-1 dark:bg-amber-400/16 dark:text-amber-300">
-                    <span
-                      className={`h-2 w-2 shrink-0 rounded-full bg-amber-500 ${
-                        activeReplay.isPlaying ? 'animate-pulse' : ''
-                      }`}
-                    />
-                    <span>
-                      实况回放 ·{' '}
-                      {activeReplay.period <= 4
-                        ? `Q${activeReplay.period}`
-                        : `OT${activeReplay.period - 4}`}{' '}
-                      {activeReplay.clock}
+              {/* Row 1: Status + Excitement + Venue (Left) & Anti-Spoiler + Share + Close (Right) */}
+              <div className="relative flex items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-semibold text-zinc-500 sm:gap-2 dark:text-zinc-400">
+                  {game.tournamentNote && (
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-extrabold whitespace-nowrap text-amber-700 ring-1 ring-amber-500/30 dark:text-amber-300">
+                      {game.tournamentNote}
                     </span>
-                  </span>
-                ) : isSpoilerLocked ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-500/14 px-2.5 py-0.5 font-bold whitespace-nowrap text-violet-700 sm:px-3 sm:py-1 dark:bg-violet-400/18 dark:text-violet-300">
-                    <EyeOff className="h-3.5 w-3.5 shrink-0" />
-                    <span className="sm:hidden">防剧透 · 0:0 演进</span>
-                    <span className="hidden sm:inline">防剧透保护中 · 从 0 : 0 实况演进</span>
-                  </span>
-                ) : (
-                  <span
-                    className={
-                      game.state === 'in'
-                        ? 'rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-bold whitespace-nowrap text-emerald-700 sm:px-3 sm:py-1 dark:bg-emerald-400/15 dark:text-emerald-300'
-                        : 'font-bold whitespace-nowrap text-zinc-600 dark:text-zinc-300'
-                    }
-                  >
-                    {game.statusText}
-                  </span>
-                )}
+                  )}
+                  {activeReplay ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap text-amber-700 tabular-nums dark:bg-amber-400/16 dark:text-amber-300">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full bg-amber-500 ${
+                          activeReplay.isPlaying ? 'animate-pulse' : ''
+                        }`}
+                      />
+                      <span>
+                        实况回放 ·{' '}
+                        {activeReplay.period <= 4
+                          ? `Q${activeReplay.period}`
+                          : `OT${activeReplay.period - 4}`}{' '}
+                        {activeReplay.clock}
+                      </span>
+                    </span>
+                  ) : isSpoilerLocked ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-500/14 px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap text-violet-700 dark:bg-violet-400/18 dark:text-violet-300">
+                      <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                      <span className="sm:hidden">防剧透 · 0:0</span>
+                      <span className="hidden sm:inline">防剧透保护中 · 从 0 : 0 演进</span>
+                    </span>
+                  ) : (
+                    <span
+                      className={
+                        game.state === 'in'
+                          ? 'rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+                          : 'rounded-md bg-zinc-100/90 px-2 py-0.5 text-[11px] font-bold whitespace-nowrap text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
+                      }
+                    >
+                      {game.statusText}
+                    </span>
+                  )}
 
-                {game.excitement && (
-                  <ExcitementBadge excitement={game.excitement} showScore />
-                )}
+                  {game.excitement && (
+                    <ExcitementBadge excitement={game.excitement} showScore />
+                  )}
 
-                {game.venue && !isSpoilerLocked && (
-                  <>
-                    <span className="hidden sm:inline">·</span>
-                    <span className="hidden max-w-[200px] truncate sm:inline">{game.venue}</span>
-                  </>
-                )}
+                  {game.venue && !isSpoilerLocked && (
+                    <span className="hidden max-w-[180px] truncate text-[11px] text-zinc-400 lg:inline dark:text-zinc-500">
+                      · {game.venue}
+                    </span>
+                  )}
+                </div>
 
-                {noSpoiler && (game.state === 'post' || game.state === 'in') && (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {noSpoiler && (game.state === 'post' || game.state === 'in') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isSpoilerLocked) {
+                          setSpoilerRevealed(true);
+                        } else {
+                          setSpoilerRevealed(false);
+                          setTab('live');
+                        }
+                      }}
+                      className={`inline-flex h-7.5 items-center gap-1 rounded-full border px-2.5 text-xs font-bold whitespace-nowrap transition sm:h-8 ${
+                        isSpoilerLocked
+                          ? 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:text-zinc-950 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
+                          : 'border-violet-400/40 bg-violet-500/10 text-violet-700 hover:bg-violet-500/18 dark:text-violet-300'
+                      }`}
+                    >
+                      {isSpoilerLocked ? (
+                        <>
+                          <Eye className="h-3.5 w-3.5 shrink-0" />
+                          <span className="hidden sm:inline">显示赛果</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                          <span className="hidden sm:inline">恢复防剧透</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  {onShareLink && (
+                    <button
+                      type="button"
+                      onClick={onShareLink}
+                      title="复制本场战报链接"
+                      className="inline-flex h-7.5 items-center gap-1 rounded-full bg-zinc-100 px-2.5 text-xs font-bold text-zinc-600 transition hover:bg-zinc-200 hover:text-zinc-900 sm:h-8 sm:px-3 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
+                    >
+                      {copiedShare ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          <span className="hidden sm:inline">已复制</span>
+                        </>
+                      ) : (
+                        <>
+                          <Share2 className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">分享</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
                   <button
                     type="button"
-                    onClick={() => {
-                      if (isSpoilerLocked) {
-                        setSpoilerRevealed(true);
-                      } else {
-                        setSpoilerRevealed(false);
-                        setTab('live');
-                      }
-                    }}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-bold whitespace-nowrap transition sm:px-2.5 sm:py-1 ${
-                      isSpoilerLocked
-                        ? 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:text-zinc-950 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
-                        : 'border-violet-400/40 bg-violet-500/10 text-violet-700 hover:bg-violet-500/18 dark:text-violet-300'
-                    }`}
+                    onClick={onClose}
+                    aria-label="关闭详情"
+                    className="flex h-7.5 w-7.5 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 sm:h-8 sm:w-8 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
                   >
-                    {isSpoilerLocked ? (
-                      <>
-                        <Eye className="h-3.5 w-3.5 shrink-0" />
-                        <span>显示赛果</span>
-                      </>
-                    ) : (
-                      <>
-                        <EyeOff className="h-3.5 w-3.5 shrink-0" />
-                        <span>恢复防剧透</span>
-                      </>
-                    )}
+                    <X className="h-4 w-4" />
                   </button>
-                )}
+                </div>
               </div>
 
-              <div className="relative mt-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:mt-3.5 sm:grid-cols-3">
-                {/* Away */}
+              {/* Row 2: Horizontal Broadcast Matchup + Center Score & Integrated Quarter Capsule */}
+              <div className="relative mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-5">
+                {/* Away Team (Horizontal: Name/Record on left, Tinted Logo next to score on sm+) */}
                 <div
                   onClick={() =>
                     onInspectTeam?.({
@@ -967,13 +971,13 @@ export function GameDetailSheet({
                     })
                   }
                   title={onInspectTeam ? `查看 ${game.away.fullNameCn} 球队主页` : undefined}
-                  className={`flex min-w-0 flex-col items-center text-center ${
+                  className={`flex min-w-0 items-center justify-start gap-2.5 sm:flex-row-reverse sm:justify-start sm:gap-3 sm:text-right ${
                     onInspectTeam ? 'group/tm cursor-pointer' : ''
                   }`}
                 >
                   <div
-                    style={{ backgroundColor: `${game.away.color}12` }}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-zinc-200/70 p-1.5 transition group-hover/tm:scale-105 sm:h-14 sm:w-14 sm:p-2 md:h-16 md:w-16 dark:border-zinc-700/70 dark:bg-zinc-800/80"
+                    style={{ backgroundColor: `${game.away.color}14` }}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-zinc-200/70 p-1.5 transition group-hover/tm:scale-105 sm:h-12 sm:w-12 sm:p-2 dark:border-zinc-700/70 dark:bg-zinc-800/80"
                   >
                     <img
                       src={game.away.logo}
@@ -981,88 +985,151 @@ export function GameDetailSheet({
                       className="h-full w-full object-contain"
                     />
                   </div>
-                  <span className="mt-1.5 max-w-full truncate text-[13px] font-extrabold text-zinc-900 group-hover/tm:underline sm:mt-2 sm:text-base dark:text-white">
-                    {game.away.fullNameCn}
-                  </span>
-                  <span className="mt-0.5 max-w-full truncate text-[11px] font-medium whitespace-nowrap text-zinc-500 tabular-nums sm:text-xs dark:text-zinc-400">
-                    {isSpoilerLocked
-                      ? '客场作战'
-                      : `${game.away.record} · ${
-                          detail?.preview?.away.splitLabelCn || '客场'
-                        }`}
-                  </span>
-                  {game.state === 'pre' && detail?.preview?.away.streakCn && (
-                    <span
-                      className={`mt-1 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap sm:mt-1.5 sm:px-2.5 sm:text-xs ${
-                        detail.preview.away.isWinStreak
-                          ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
-                          : 'bg-rose-500/12 text-rose-600 dark:bg-rose-400/15 dark:text-rose-300'
-                      }`}
-                    >
-                      {detail.preview.away.streakCn}
-                    </span>
-                  )}
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-extrabold leading-tight text-zinc-900 group-hover/tm:underline sm:text-[17px] dark:text-white">
+                      <span className="sm:hidden">{game.away.nameCn}</span>
+                      <span className="hidden sm:inline">{game.away.fullNameCn}</span>
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-zinc-500 tabular-nums sm:justify-end sm:text-xs dark:text-zinc-400">
+                      <span className="truncate">
+                        {isSpoilerLocked
+                          ? '客场作战'
+                          : `${game.away.record}${
+                              detail?.preview?.away.splitLabelCn
+                                ? ` · ${detail.preview.away.splitLabelCn}`
+                                : ' · 客场'
+                            }`}
+                      </span>
+                      {game.state === 'pre' && detail?.preview?.away.streakCn && (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                            detail.preview.away.isWinStreak
+                              ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+                              : 'bg-rose-500/12 text-rose-600 dark:bg-rose-400/15 dark:text-rose-300'
+                          }`}
+                        >
+                          {detail.preview.away.streakCn}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
-                {/* Big Center Score or Pre-game VS */}
+                {/* Center Score + Tucked Quarter Capsule */}
                 <div className="flex flex-col items-center justify-center px-1">
                   {game.state === 'pre' && !activeReplay ? (
-                    <div className="flex flex-col items-center">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-100 text-sm font-black tracking-wider text-zinc-500 sm:h-12 sm:w-12 sm:rounded-2xl sm:text-base dark:bg-zinc-800 dark:text-zinc-300">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-8 items-center justify-center rounded-xl bg-zinc-100 px-2.5 text-xs font-black tracking-wider text-zinc-500 dark:bg-zinc-800 dark:text-zinc-300">
                         VS
-                      </div>
-                      <span className="mt-1.5 rounded-full bg-blue-500/10 px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap text-blue-700 tabular-nums sm:mt-2 sm:px-3 sm:text-xs dark:bg-blue-400/15 dark:text-blue-300">
+                      </span>
+                      <span className="rounded-full bg-blue-500/10 px-2.5 py-1 text-xs font-bold whitespace-nowrap text-blue-700 tabular-nums dark:bg-blue-400/15 dark:text-blue-300">
                         {game.beijingTime} 开球
                       </span>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2 sm:gap-4">
-                      <RollingNumber
-                        value={
-                          isSpoilerLocked
-                            ? activeReplay
+                    <>
+                      <div className="flex items-center gap-2 sm:gap-3.5">
+                        <RollingNumber
+                          value={
+                            isSpoilerLocked
+                              ? activeReplay
+                                ? activeReplay.awayScore
+                                : 0
+                              : activeReplay
                               ? activeReplay.awayScore
-                              : 0
-                            : activeReplay
-                            ? activeReplay.awayScore
-                            : game.away.score
-                        }
-                        className={`text-3xl font-black sm:text-5xl ${
-                          !isSpoilerLocked &&
-                          !activeReplay &&
-                          game.state === 'post' &&
-                          !game.away.winner
-                            ? 'text-zinc-400 dark:text-zinc-500'
-                            : 'text-zinc-950 dark:text-white'
-                        }`}
-                      />
-                      <span className="text-xl font-light text-zinc-300 sm:text-2xl dark:text-zinc-600">
-                        :
-                      </span>
-                      <RollingNumber
-                        value={
-                          isSpoilerLocked
-                            ? activeReplay
+                              : game.away.score
+                          }
+                          className={`text-2xl font-black leading-none sm:text-[36px] ${
+                            !isSpoilerLocked &&
+                            !activeReplay &&
+                            game.state === 'post' &&
+                            !game.away.winner
+                              ? 'text-zinc-400 dark:text-zinc-500'
+                              : 'text-zinc-950 dark:text-white'
+                          }`}
+                        />
+                        <span className="text-lg font-light text-zinc-300 sm:text-xl dark:text-zinc-600">
+                          :
+                        </span>
+                        <RollingNumber
+                          value={
+                            isSpoilerLocked
+                              ? activeReplay
+                                ? activeReplay.homeScore
+                                : 0
+                              : activeReplay
                               ? activeReplay.homeScore
-                              : 0
-                            : activeReplay
-                            ? activeReplay.homeScore
-                            : game.home.score
-                        }
-                        className={`text-3xl font-black sm:text-5xl ${
-                          !isSpoilerLocked &&
-                          !activeReplay &&
-                          game.state === 'post' &&
-                          !game.home.winner
-                            ? 'text-zinc-400 dark:text-zinc-500'
-                            : 'text-zinc-950 dark:text-white'
-                        }`}
-                      />
-                    </div>
+                              : game.home.score
+                          }
+                          className={`text-2xl font-black leading-none sm:text-[36px] ${
+                            !isSpoilerLocked &&
+                            !activeReplay &&
+                            game.state === 'post' &&
+                            !game.home.winner
+                              ? 'text-zinc-400 dark:text-zinc-500'
+                              : 'text-zinc-950 dark:text-white'
+                          }`}
+                        />
+                      </div>
+
+                      {/* Desktop Integrated Single-Line Quarter Capsule */}
+                      {game.state !== 'pre' &&
+                        !isSpoilerLocked &&
+                        (game.away.linescores.length > 0 ||
+                          game.home.linescores.length > 0) && (
+                          <div className="mt-1.5 hidden sm:flex">
+                            <div className="no-scrollbar inline-flex max-w-[340px] items-center divide-x divide-zinc-200/75 overflow-x-auto rounded-lg border border-zinc-200/75 bg-white/80 px-1.5 py-0.5 text-[11px] whitespace-nowrap tabular-nums backdrop-blur-xs dark:divide-zinc-700/75 dark:border-zinc-700/80 dark:bg-zinc-800/85">
+                              {Array.from({ length: maxPeriods }).map((_, idx) => {
+                                const aQ = game.away.linescores[idx];
+                                const hQ = game.home.linescores[idx];
+                                const aLead =
+                                  typeof aQ === 'number' &&
+                                  typeof hQ === 'number' &&
+                                  aQ > hQ;
+                                const hLead =
+                                  typeof aQ === 'number' &&
+                                  typeof hQ === 'number' &&
+                                  hQ > aQ;
+                                return (
+                                  <span
+                                    key={idx}
+                                    className="inline-flex shrink-0 items-center gap-1 px-2"
+                                  >
+                                    <span className="text-[10px] font-bold text-zinc-400 dark:text-zinc-500">
+                                      {idx < 4 ? `Q${idx + 1}` : `OT${idx - 3}`}
+                                    </span>
+                                    <span
+                                      className={
+                                        aLead
+                                          ? 'font-extrabold text-zinc-900 dark:text-white'
+                                          : 'font-medium text-zinc-500 dark:text-zinc-400'
+                                      }
+                                    >
+                                      {aQ ?? '-'}
+                                    </span>
+                                    <span className="text-zinc-300 dark:text-zinc-600">
+                                      -
+                                    </span>
+                                    <span
+                                      className={
+                                        hLead
+                                          ? 'font-extrabold text-zinc-900 dark:text-white'
+                                          : 'font-medium text-zinc-500 dark:text-zinc-400'
+                                      }
+                                    >
+                                      {hQ ?? '-'}
+                                    </span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                    </>
                   )}
                 </div>
 
-                {/* Home */}
+                {/* Home Team (Horizontal Mirror: Tinted Logo next to score, Name/Record on right) */}
                 <div
                   onClick={() =>
                     onInspectTeam?.({
@@ -1074,13 +1141,13 @@ export function GameDetailSheet({
                     })
                   }
                   title={onInspectTeam ? `查看 ${game.home.fullNameCn} 球队主页` : undefined}
-                  className={`flex min-w-0 flex-col items-center text-center ${
+                  className={`flex min-w-0 flex-row-reverse items-center justify-start gap-2.5 text-right sm:flex-row sm:gap-3 sm:text-left ${
                     onInspectTeam ? 'group/tm cursor-pointer' : ''
                   }`}
                 >
                   <div
-                    style={{ backgroundColor: `${game.home.color}12` }}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-zinc-200/70 p-1.5 transition group-hover/tm:scale-105 sm:h-14 sm:w-14 sm:p-2 md:h-16 md:w-16 dark:border-zinc-700/70 dark:bg-zinc-800/80"
+                    style={{ backgroundColor: `${game.home.color}14` }}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-zinc-200/70 p-1.5 transition group-hover/tm:scale-105 sm:h-12 sm:w-12 sm:p-2 dark:border-zinc-700/70 dark:bg-zinc-800/80"
                   >
                     <img
                       src={game.home.logo}
@@ -1088,139 +1155,92 @@ export function GameDetailSheet({
                       className="h-full w-full object-contain"
                     />
                   </div>
-                  <span className="mt-1.5 max-w-full truncate text-[13px] font-extrabold text-zinc-900 group-hover/tm:underline sm:mt-2 sm:text-base dark:text-white">
-                    {game.home.fullNameCn}
-                  </span>
-                  <span className="mt-0.5 max-w-full truncate text-[11px] font-medium whitespace-nowrap text-zinc-500 tabular-nums sm:text-xs dark:text-zinc-400">
-                    {isSpoilerLocked
-                      ? '主场作战'
-                      : `${game.home.record} · ${
-                          detail?.preview?.home.splitLabelCn || '主场'
-                        }`}
-                  </span>
-                  {game.state === 'pre' && detail?.preview?.home.streakCn && (
-                    <span
-                      className={`mt-1 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap sm:mt-1.5 sm:px-2.5 sm:text-xs ${
-                        detail.preview.home.isWinStreak
-                          ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
-                          : 'bg-rose-500/12 text-rose-600 dark:bg-rose-400/15 dark:text-rose-300'
-                      }`}
-                    >
-                      {detail.preview.home.streakCn}
-                    </span>
-                  )}
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-extrabold leading-tight text-zinc-900 group-hover/tm:underline sm:text-[17px] dark:text-white">
+                      <span className="sm:hidden">{game.home.nameCn}</span>
+                      <span className="hidden sm:inline">{game.home.fullNameCn}</span>
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center justify-end gap-1.5 text-[11px] font-medium text-zinc-500 tabular-nums sm:justify-start sm:text-xs dark:text-zinc-400">
+                      <span className="truncate">
+                        {isSpoilerLocked
+                          ? '主场作战'
+                          : `${game.home.record}${
+                              detail?.preview?.home.splitLabelCn
+                                ? ` · ${detail.preview.home.splitLabelCn}`
+                                : ' · 主场'
+                            }`}
+                      </span>
+                      {game.state === 'pre' && detail?.preview?.home.streakCn && (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                            detail.preview.home.isWinStreak
+                              ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+                              : 'bg-rose-500/12 text-rose-600 dark:bg-rose-400/15 dark:text-rose-300'
+                          }`}
+                        >
+                          {detail.preview.home.streakCn}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              {/* Quarter Linescores: Placed cleanly below 3-column hero so it never overlaps team names */}
+              {/* Mobile Compact Single-Row Quarter Strip */}
               {game.state !== 'pre' &&
                 !isSpoilerLocked &&
                 (game.away.linescores.length > 0 || game.home.linescores.length > 0) && (
-                  <>
-                    {/* Mobile Compact Single-Row Quarter Strip */}
-                    <div className="mt-2 flex justify-center sm:hidden">
-                      <div className="no-scrollbar inline-flex max-w-full items-center gap-1.5 overflow-x-auto rounded-xl border border-zinc-200/70 bg-zinc-50/95 px-2.5 py-1 text-[11px] whitespace-nowrap tabular-nums dark:border-zinc-800 dark:bg-zinc-800/75">
-                        {Array.from({ length: maxPeriods }).map((_, idx) => {
-                          const aQ = game.away.linescores[idx];
-                          const hQ = game.home.linescores[idx];
-                          const aLead =
-                            typeof aQ === 'number' &&
-                            typeof hQ === 'number' &&
-                            aQ > hQ;
-                          const hLead =
-                            typeof aQ === 'number' &&
-                            typeof hQ === 'number' &&
-                            hQ > aQ;
-                          return (
-                            <span
-                              key={idx}
-                              className="inline-flex shrink-0 items-center gap-1 pr-1.5 last:pr-0"
-                            >
-                              <span className="font-bold text-zinc-400 dark:text-zinc-500">
-                                {idx < 4 ? `Q${idx + 1}` : `OT${idx - 3}`}
-                              </span>
-                              <span
-                                className={
-                                  aLead
-                                    ? 'font-extrabold text-zinc-900 dark:text-white'
-                                    : 'font-medium text-zinc-500 dark:text-zinc-400'
-                                }
-                              >
-                                {aQ ?? '-'}
-                              </span>
-                              <span className="text-zinc-300 dark:text-zinc-600">-</span>
-                              <span
-                                className={
-                                  hLead
-                                    ? 'font-extrabold text-zinc-900 dark:text-white'
-                                    : 'font-medium text-zinc-500 dark:text-zinc-400'
-                                }
-                              >
-                                {hQ ?? '-'}
-                              </span>
+                  <div className="mt-1.5 flex justify-center sm:hidden">
+                    <div className="no-scrollbar inline-flex max-w-full items-center divide-x divide-zinc-200/70 overflow-x-auto rounded-lg border border-zinc-200/70 bg-zinc-50/95 px-1.5 py-0.5 text-[11px] whitespace-nowrap tabular-nums dark:divide-zinc-700/70 dark:border-zinc-800 dark:bg-zinc-800/75">
+                      {Array.from({ length: maxPeriods }).map((_, idx) => {
+                        const aQ = game.away.linescores[idx];
+                        const hQ = game.home.linescores[idx];
+                        const aLead =
+                          typeof aQ === 'number' &&
+                          typeof hQ === 'number' &&
+                          aQ > hQ;
+                        const hLead =
+                          typeof aQ === 'number' &&
+                          typeof hQ === 'number' &&
+                          hQ > aQ;
+                        return (
+                          <span
+                            key={idx}
+                            className="inline-flex shrink-0 items-center gap-1 px-2"
+                          >
+                            <span className="font-bold text-zinc-400 dark:text-zinc-500">
+                              {idx < 4 ? `Q${idx + 1}` : `OT${idx - 3}`}
                             </span>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Tablet / Desktop 2-Team Quarter Box */}
-                    <div className="mt-2.5 hidden justify-center sm:flex">
-                      <div className="no-scrollbar inline-flex max-w-full items-center gap-3 overflow-x-auto rounded-2xl border border-zinc-200/70 bg-zinc-50/95 px-3.5 py-1.5 text-xs whitespace-nowrap tabular-nums dark:border-zinc-800 dark:bg-zinc-800/75">
-                        <div className="flex flex-col gap-0.5 pr-1 font-bold text-zinc-400 dark:text-zinc-500">
-                          <span className="text-[11px] opacity-0">节</span>
-                          <span>{game.away.abbr}</span>
-                          <span>{game.home.abbr}</span>
-                        </div>
-                        {Array.from({ length: maxPeriods }).map((_, idx) => {
-                          const aQ = game.away.linescores[idx];
-                          const hQ = game.home.linescores[idx];
-                          const aLead =
-                            typeof aQ === 'number' &&
-                            typeof hQ === 'number' &&
-                            aQ > hQ;
-                          const hLead =
-                            typeof aQ === 'number' &&
-                            typeof hQ === 'number' &&
-                            hQ > aQ;
-                          return (
-                            <div
-                              key={idx}
-                              className="flex flex-col items-center gap-0.5"
+                            <span
+                              className={
+                                aLead
+                                  ? 'font-extrabold text-zinc-900 dark:text-white'
+                                  : 'font-medium text-zinc-500 dark:text-zinc-400'
+                              }
                             >
-                              <span className="text-[11px] font-bold text-zinc-400 dark:text-zinc-500">
-                                {idx < 4 ? `Q${idx + 1}` : `OT${idx - 3}`}
-                              </span>
-                              <span
-                                className={
-                                  aLead
-                                    ? 'font-extrabold text-zinc-900 dark:text-white'
-                                    : 'font-medium text-zinc-500 dark:text-zinc-400'
-                                }
-                              >
-                                {aQ ?? '-'}
-                              </span>
-                              <span
-                                className={
-                                  hLead
-                                    ? 'font-extrabold text-zinc-900 dark:text-white'
-                                    : 'font-medium text-zinc-500 dark:text-zinc-400'
-                                }
-                              >
-                                {hQ ?? '-'}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
+                              {aQ ?? '-'}
+                            </span>
+                            <span className="text-zinc-300 dark:text-zinc-600">-</span>
+                            <span
+                              className={
+                                hLead
+                                  ? 'font-extrabold text-zinc-900 dark:text-white'
+                                  : 'font-medium text-zinc-500 dark:text-zinc-400'
+                              }
+                            >
+                              {hQ ?? '-'}
+                            </span>
+                          </span>
+                        );
+                      })}
                     </div>
-                  </>
+                  </div>
                 )}
 
-              {/* Navigation Bar: Dedicated Pre-Game Switcher vs Live/Post Multi-Tab */}
-              <div className="relative mt-2.5 flex items-center justify-between gap-2 sm:mt-3.5">
+              {/* Row 3: Compact Navigation Bar & Team Switcher */}
+              <div className="relative mt-2 flex items-center justify-between gap-2 sm:mt-2.5">
                 {game.state === 'pre' ? (
-                  <div className="no-scrollbar flex max-w-full items-center overflow-x-auto rounded-2xl bg-zinc-100 p-1 dark:bg-zinc-800">
+                  <div className="no-scrollbar flex max-w-full items-center overflow-x-auto rounded-xl bg-zinc-100 p-0.5 dark:bg-zinc-800">
                     {(
                       [
                         { id: 'all' as const, label: '对阵前瞻', icon: Sparkles },
@@ -1243,7 +1263,7 @@ export function GameDetailSheet({
                             setTab('preview');
                             setPreSection(item.id);
                           }}
-                          className={`relative flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors sm:px-3.5 sm:text-[13px] ${
+                          className={`relative flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-bold whitespace-nowrap transition-colors sm:px-3.5 sm:text-[12.5px] ${
                             active
                               ? 'text-zinc-900 dark:text-white'
                               : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -1253,11 +1273,11 @@ export function GameDetailSheet({
                             <motion.div
                               layoutId="detail-pre-tab"
                               transition={{ type: 'spring', stiffness: 500, damping: 36 }}
-                              className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
+                              className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
                             />
                           )}
                           <Icon
-                            className={`relative z-10 h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4 ${
+                            className={`relative z-10 h-3.5 w-3.5 shrink-0 ${
                               item.id === 'injuries'
                                 ? 'text-rose-500'
                                 : item.id === 'all'
@@ -1267,7 +1287,7 @@ export function GameDetailSheet({
                           />
                           <span className="relative z-10">{item.label}</span>
                           {'badge' in item && item.badge !== undefined && (
-                            <span className="relative z-10 rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[11px] font-extrabold text-rose-600 tabular-nums dark:bg-rose-400/20 dark:text-rose-300">
+                            <span className="relative z-10 rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-600 tabular-nums dark:bg-rose-400/20 dark:text-rose-300">
                               {item.badge}
                             </span>
                           )}
@@ -1276,7 +1296,7 @@ export function GameDetailSheet({
                     })}
                   </div>
                 ) : (
-                  <div className="no-scrollbar flex max-w-full items-center overflow-x-auto rounded-2xl bg-zinc-100 p-1 dark:bg-zinc-800">
+                  <div className="no-scrollbar flex max-w-full items-center overflow-x-auto rounded-xl bg-zinc-100 p-0.5 dark:bg-zinc-800">
                     {[
                       { id: 'boxscore' as const, label: '球员统计', icon: Users },
                       {
@@ -1301,7 +1321,7 @@ export function GameDetailSheet({
                           key={item.id}
                           type="button"
                           onClick={() => setTab(item.id)}
-                          className={`relative flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold whitespace-nowrap transition-colors sm:px-3.5 sm:text-[13px] ${
+                          className={`relative flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors sm:px-3 sm:text-[12.5px] ${
                             active
                               ? 'text-zinc-900 dark:text-white'
                               : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -1311,11 +1331,11 @@ export function GameDetailSheet({
                             <motion.div
                               layoutId="detail-main-tab"
                               transition={{ type: 'spring', stiffness: 500, damping: 36 }}
-                              className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
+                              className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
                             />
                           )}
                           <Icon
-                            className={`relative z-10 h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4 ${
+                            className={`relative z-10 h-3.5 w-3.5 shrink-0 ${
                               item.id === 'live' && game.state === 'post'
                                 ? 'text-amber-500'
                                 : showLiveDot
@@ -1336,7 +1356,7 @@ export function GameDetailSheet({
                 )}
 
                 {game.state !== 'pre' && tab === 'boxscore' && !isSpoilerLocked && (
-                  <div className="hidden shrink-0 rounded-2xl bg-zinc-100 p-1 md:inline-flex dark:bg-zinc-800">
+                  <div className="hidden shrink-0 rounded-xl bg-zinc-100 p-0.5 md:inline-flex dark:bg-zinc-800">
                     {(['away', 'home'] as const).map((side) => {
                       const t = side === 'away' ? game.away : game.home;
                       const active = teamSide === side;
@@ -1345,7 +1365,7 @@ export function GameDetailSheet({
                           key={side}
                           type="button"
                           onClick={() => setTeamSide(side)}
-                          className={`relative flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[13px] font-bold whitespace-nowrap transition-colors ${
+                          className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1 text-[12.5px] font-bold whitespace-nowrap transition-colors ${
                             active
                               ? 'text-zinc-900 dark:text-white'
                               : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
@@ -1355,7 +1375,7 @@ export function GameDetailSheet({
                             <motion.div
                               layoutId="detail-team-tab-desktop"
                               transition={{ type: 'spring', stiffness: 500, damping: 36 }}
-                              className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
+                              className="absolute inset-0 rounded-lg bg-white shadow-2xs dark:bg-zinc-700"
                             />
                           )}
                           <img
@@ -1373,7 +1393,7 @@ export function GameDetailSheet({
             </div>
 
             {/* Scrollable Body */}
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 md:p-6">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-3 md:px-5 md:py-3.5">
               {loading && !detail ? (
                 <div className="space-y-3 py-6">
                   {Array.from({ length: 6 }).map((_, i) => (
