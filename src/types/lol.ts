@@ -29,6 +29,8 @@ export interface LolLiveRiftOverview {
   redDragons: number;
   blueBarons: number;
   redBarons: number;
+  blueDragonTypes?: string[];
+  redDragonTypes?: string[];
   lastAction?: string;
   scoringSide?: 'teamA' | 'teamB';
 }
@@ -62,6 +64,14 @@ export interface LolScheduleResponse {
 
 export type LolRole = 'top' | 'jungle' | 'mid' | 'bottom' | 'support';
 
+export interface LolPlayerItem {
+  id: number;
+  iconUrl: string;
+  nameCn?: string;
+  descCn?: string;
+  totalGold?: number;
+}
+
 export interface LolPlayerGameStats {
   participantId: number;
   summonerName: string;
@@ -79,12 +89,17 @@ export interface LolPlayerGameStats {
   totalGold: number;
   damageShare: number; // 0..100
   killParticipation: number; // 0..100
-  items: { id: number; iconUrl: string }[];
+  items: LolPlayerItem[];
 }
 
 export interface LolGoldDiffPoint {
+  minute?: number;
   minuteLabel: string;
   goldDiff: number; // positive = blue lead, negative = red lead
+  blueGold?: number;
+  redGold?: number;
+  eventNote?: string;
+  eventSide?: 'blue' | 'red';
 }
 
 export interface LolSingleGameSummary {
@@ -157,14 +172,45 @@ export interface LolStandingGroup {
   rows: LolStandingRow[];
 }
 
+export interface LolBracketTeam {
+  id: string;
+  code: string;
+  name: string;
+  logo: string;
+  gameWins: number;
+  outcome?: 'win' | 'loss' | null;
+}
+
+export interface LolBracketMatch {
+  id: string;
+  state: LolMatchState;
+  bestOf: number;
+  previousMatchIds: string[];
+  teamA: LolBracketTeam;
+  teamB: LolBracketTeam;
+}
+
+export interface LolBracketRound {
+  roundIndex: number;
+  title: string;
+  matches: LolBracketMatch[];
+}
+
+export interface LolBracketStage {
+  stageName: string;
+  stageSlug: string;
+  rounds: LolBracketRound[];
+}
+
+export interface LolLeagueStandingsBlock {
+  splitTitle: string;
+  groups: LolStandingGroup[];
+  bracketStages: LolBracketStage[];
+}
+
 export interface LolStandingsResponse {
-  lpl: {
-    splitTitle: string;
-    groups: LolStandingGroup[];
-  };
-  lck: {
-    splitTitle: string;
-    groups: LolStandingGroup[];
-  };
+  lpl: LolLeagueStandingsBlock;
+  lck: LolLeagueStandingsBlock;
+  worlds: LolLeagueStandingsBlock;
   fetchedAt: string;
 }

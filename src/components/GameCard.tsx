@@ -16,6 +16,7 @@ import {
 import type {
   GameExcitement,
   NbaHighlightKind,
+  NbaTeamHubSeed,
   NormalizedGame,
   PlayerCardSeed,
   TeamSide,
@@ -33,14 +34,17 @@ interface GameCardProps {
   isFavoriteTeam?: (teamKey: string) => boolean;
   onToggleFavorite?: (team: FavoriteTeam) => void;
   onInspectPlayer?: (seed: PlayerCardSeed) => void;
+  onInspectTeam?: (seed: NbaTeamHubSeed) => void;
 }
 
 export function ExcitementBadge({
   excitement,
   showScore = false,
+  compact = false,
 }: {
   excitement?: GameExcitement;
   showScore?: boolean;
+  compact?: boolean;
 }) {
   if (!excitement) return null;
 
@@ -74,9 +78,13 @@ export function ExcitementBadge({
   return (
     <span
       title={excitement.reasonNoSpoiler}
-      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${cfg.cls}`}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap font-bold tabular-nums ${
+        compact
+          ? 'h-6 gap-1 rounded-full px-2 text-xs'
+          : 'gap-1 rounded-full px-2.5 py-0.5 text-xs'
+      } ${cfg.cls}`}
     >
-      <Icon className={`h-3.5 w-3.5 ${cfg.iconCls}`} />
+      <Icon className={`${compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} shrink-0 ${cfg.iconCls}`} />
       <span>{excitement.labelCn}</span>
       {showScore && <span className="opacity-80">{excitement.score}</span>}
     </span>
@@ -162,6 +170,7 @@ function TeamRow({
   scoreVariant = 'auto',
   isFavorite,
   onToggleFavorite,
+  onInspectTeam,
 }: {
   side: TeamSide;
   isLive: boolean;
@@ -172,6 +181,7 @@ function TeamRow({
   scoreVariant?: ScoreFlashVariant;
   isFavorite: boolean;
   onToggleFavorite?: () => void;
+  onInspectTeam?: () => void;
 }) {
   const dimmed = !spoilerMasked && isPost && !side.winner;
 
@@ -214,8 +224,16 @@ function TeamRow({
     <div className="flex items-center justify-between gap-3 py-2">
       <div className="flex min-w-0 items-center gap-3.5">
         <div
+          onClick={(e) => {
+            if (!onInspectTeam) return;
+            e.stopPropagation();
+            onInspectTeam();
+          }}
+          title={onInspectTeam ? `查看 ${side.fullNameCn} 球队主页与赛程` : undefined}
           style={{ backgroundColor: `${side.color}12` }}
-          className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border p-2 transition-all duration-300 dark:bg-zinc-800/85 ${logoRingCls}`}
+          className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border p-2 transition-all duration-300 dark:bg-zinc-800/85 ${logoRingCls} ${
+            onInspectTeam ? 'hover:scale-105 hover:ring-2 hover:ring-zinc-300 dark:hover:ring-zinc-600' : ''
+          }`}
         >
           <img
             src={side.logo}
@@ -375,6 +393,7 @@ export function GameCard({
   isFavoriteTeam,
   onToggleFavorite,
   onInspectPlayer,
+  onInspectTeam,
 }: GameCardProps) {
   const isLive = game.state === 'in';
   const isPost = game.state === 'post';
@@ -396,25 +415,39 @@ export function GameCard({
   const awayStar = game.away.topPerformers.find((p) => p.category === 'points');
   const homeStar = game.home.topPerformers.find((p) => p.category === 'points');
 
-  const actionMeta = useMemo(
+  const rawActionMeta = useMemo(
     () => resolveLiveActionMeta(game.lastAction, game.lastHighlight),
     [game.lastAction, game.lastHighlight]
   );
 
-  // Transient card-wide celebration burst when a live score actually increments
+  // Transient card-wide celebration burst + reliable scoring-side tracking driven by real score deltas
   const prevScoreSnapRef = useRef<{
     id: string;
     away: number | null;
     home: number | null;
+    lastAction?: string;
   }>({
     id: game.id,
     away: game.away.score,
     home: game.home.score,
+    lastAction: game.lastAction,
   });
   const [cardBurst, setCardBurst] = useState<{
     kind: Exclude<LiveActionKind, 'neutral'>;
     side: 'away' | 'home';
     nonce: number;
+  } | null>(null);
+  const [recentScorePulse, setRecentScorePulse] = useState<{
+    id: string;
+    side: 'away' | 'home';
+    kind: Exclude<LiveActionKind, 'neutral'>;
+    nonce: number;
+  } | null>(null);
+  const [stalePlayGuard, setStalePlayGuard] = useState<{
+    id: string;
+    staleAction: string;
+    side: 'away' | 'home';
+    pts: 1 | 2 | 3;
   } | null>(null);
 
   useEffect(() => {
@@ -424,8 +457,11 @@ export function GameCard({
         id: game.id,
         away: game.away.score,
         home: game.home.score,
+        lastAction: game.lastAction,
       };
       setCardBurst(null);
+      setRecentScorePulse(null);
+      setStalePlayGuard(null);
       return;
     }
 
@@ -437,38 +473,127 @@ export function GameCard({
       game.home.score !== null && prev.home !== null
         ? game.home.score - prev.home
         : 0;
+    const actionUnchanged = (game.lastAction ?? '') === (prev.lastAction ?? '');
 
     prevScoreSnapRef.current = {
       id: game.id,
       away: game.away.score,
       home: game.home.score,
+      lastAction: game.lastAction,
     };
 
     if (!isLive || spoilerMasked || (awayDiff <= 0 && homeDiff <= 0)) {
       return;
     }
 
-    const side: 'away' | 'home' = homeDiff >= awayDiff ? 'home' : 'away';
-    const pts = Math.max(awayDiff, homeDiff);
+    const onlyAwayScored = awayDiff > 0 && homeDiff <= 0;
+    const onlyHomeScored = homeDiff > 0 && awayDiff <= 0;
+    const side: 'away' | 'home' = onlyAwayScored
+      ? 'away'
+      : onlyHomeScored
+      ? 'home'
+      : homeDiff >= awayDiff
+      ? 'home'
+      : 'away';
+    const pts = side === 'away' ? awayDiff : homeDiff;
+
+    const wrongTeamScoring =
+      (onlyAwayScored && game.scoringSide === 'home') ||
+      (onlyHomeScored && game.scoringSide === 'away');
+    const isStalePlay =
+      wrongTeamScoring || (actionUnchanged && game.scoringSide !== side);
+
+    // Only borrow special shot flavor (dunk / deep_three) when situation.lastPlay belongs to this exact score
+    const syncedPlayFlavor =
+      !isStalePlay && !actionUnchanged && game.scoringSide === side;
+
     const kind: Exclude<LiveActionKind, 'neutral'> =
       pts >= 3
-        ? actionMeta.kind === 'deep_three'
+        ? syncedPlayFlavor && rawActionMeta.kind === 'deep_three'
           ? 'deep_three'
           : 'three'
         : pts === 2
-        ? actionMeta.kind === 'dunk'
+        ? syncedPlayFlavor && rawActionMeta.kind === 'dunk'
           ? 'dunk'
           : 'two'
         : 'ft';
 
+    if (isStalePlay) {
+      setStalePlayGuard({
+        id: game.id,
+        staleAction: game.lastAction ?? '',
+        side,
+        pts: (pts >= 3 ? 3 : pts === 2 ? 2 : 1) as 1 | 2 | 3,
+      });
+    } else {
+      setStalePlayGuard(null);
+    }
+
     const nextNonce = Date.now() + Math.random();
     setCardBurst({ kind, side, nonce: nextNonce });
-    const holdMs = kind === 'three' || kind === 'deep_three' ? 1750 : kind === 'dunk' ? 1300 : 950;
-    const timer = window.setTimeout(() => {
+    setRecentScorePulse({ id: game.id, side, kind, nonce: nextNonce });
+
+    const burstHoldMs =
+      kind === 'three' || kind === 'deep_three' ? 1750 : kind === 'dunk' ? 1300 : 950;
+    const pulseHoldMs = 4500;
+
+    const burstTimer = window.setTimeout(() => {
       setCardBurst((cur) => (cur?.nonce === nextNonce ? null : cur));
-    }, holdMs);
-    return () => window.clearTimeout(timer);
-  }, [game.id, game.away.score, game.home.score, isLive, spoilerMasked, actionMeta.kind]);
+    }, burstHoldMs);
+    const pulseTimer = window.setTimeout(() => {
+      setRecentScorePulse((cur) => (cur?.nonce === nextNonce ? null : cur));
+    }, pulseHoldMs);
+
+    return () => {
+      window.clearTimeout(burstTimer);
+      window.clearTimeout(pulseTimer);
+    };
+  }, [
+    game.id,
+    game.away.score,
+    game.home.score,
+    game.lastAction,
+    game.scoringSide,
+    isLive,
+    spoilerMasked,
+    rawActionMeta.kind,
+  ]);
+
+  const guardActive =
+    isLive &&
+    stalePlayGuard !== null &&
+    stalePlayGuard.id === game.id &&
+    (game.lastAction ?? '') === stalePlayGuard.staleAction;
+
+  const activePulse =
+    isLive && recentScorePulse !== null && recentScorePulse.id === game.id
+      ? recentScorePulse
+      : null;
+
+  const effectiveLastAction = useMemo(() => {
+    if (!guardActive || !stalePlayGuard) return game.lastAction;
+    const team = stalePlayGuard.side === 'away' ? game.away : game.home;
+    return stalePlayGuard.pts === 3
+      ? `${team.nameCn} 外线三分命中 +3`
+      : stalePlayGuard.pts === 2
+      ? `${team.nameCn} 运动战得分 +2`
+      : `${team.nameCn} 罚球得分 +1`;
+  }, [guardActive, stalePlayGuard, game.lastAction, game.away, game.home]);
+
+  const actionMeta = useMemo(
+    () =>
+      guardActive && stalePlayGuard
+        ? resolveLiveActionMeta(
+            effectiveLastAction,
+            stalePlayGuard.pts === 3 ? 'three' : undefined
+          )
+        : rawActionMeta,
+    [guardActive, stalePlayGuard, effectiveLastAction, rawActionMeta]
+  );
+
+  const effectiveScoringSide: 'away' | 'home' | undefined = guardActive
+    ? stalePlayGuard?.side
+    : activePulse?.side ?? game.scoringSide;
 
   const burstThree =
     cardBurst?.kind === 'three' || cardBurst?.kind === 'deep_three';
@@ -491,7 +616,19 @@ export function GameCard({
     ? 'border-sky-400/70 shadow-sm shadow-sky-500/10 dark:border-sky-400/60'
     : 'border-emerald-500/40 shadow-sm shadow-emerald-500/8 dark:border-emerald-500/35';
 
+  const scoringKindForSide = (sideKey: 'away' | 'home'): LiveActionKind => {
+    if (guardActive && stalePlayGuard?.side === sideKey) {
+      return actionMeta.kind;
+    }
+    if (activePulse?.side === sideKey && game.scoringSide !== sideKey) {
+      return activePulse.kind;
+    }
+    return actionMeta.kind;
+  };
+
   const scoreVariantForSide = (sideKey: 'away' | 'home'): ScoreFlashVariant => {
+    if (guardActive) return 'auto';
+    if (activePulse?.side === sideKey) return activePulse.kind;
     if (game.scoringSide !== sideKey) return 'auto';
     if (actionMeta.kind === 'neutral') return 'auto';
     return actionMeta.kind;
@@ -561,20 +698,20 @@ export function GameCard({
       </AnimatePresence>
 
       <div className="relative">
-        {/* Header row: Status badge + Excitement badge + Replay CTA */}
-        <div className="relative mb-2.5 flex items-center justify-between gap-2 sm:mb-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {/* Header row: Status badge + Excitement badge + Replay CTA (always single-line) */}
+        <div className="relative mb-2.5 flex items-center justify-between gap-1.5 sm:mb-3">
+          <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
             {isLive ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap text-emerald-700 tabular-nums sm:px-3 sm:py-1 dark:bg-emerald-400/16 dark:text-emerald-300">
+              <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/12 px-2.5 text-xs font-bold whitespace-nowrap text-emerald-700 tabular-nums dark:bg-emerald-400/16 dark:text-emerald-300">
                 <span className="relative flex h-2 w-2 shrink-0">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                 </span>
-                {spoilerMasked ? '直播进行中' : game.statusText}
+                {spoilerMasked ? '直播中' : game.statusText}
               </span>
             ) : (
               <span
-                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap tabular-nums sm:py-1 ${
+                className={`inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-xs font-bold whitespace-nowrap tabular-nums ${
                   isPost
                     ? 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
                     : 'bg-blue-500/10 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300'
@@ -584,23 +721,32 @@ export function GameCard({
               </span>
             )}
 
-            {game.excitement && <ExcitementBadge excitement={game.excitement} />}
+            {game.excitement && <ExcitementBadge excitement={game.excitement} compact />}
+
+            {game.tournamentNote && (
+              <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-amber-500/14 px-2 text-xs font-bold whitespace-nowrap text-amber-700 ring-1 ring-amber-500/25 dark:bg-amber-400/16 dark:text-amber-300">
+                {game.tournamentNote.replace(/\s*·.*$/, '')}
+              </span>
+            )}
 
             {countdownLabel && (
-              <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-zinc-500 tabular-nums dark:bg-zinc-800 dark:text-zinc-400">
+              <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-zinc-100 px-2.5 text-xs font-semibold whitespace-nowrap text-zinc-500 tabular-nums dark:bg-zinc-800 dark:text-zinc-400">
                 {countdownLabel}
               </span>
             )}
 
             {game.isSimulated && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-amber-700 dark:text-amber-300">
+              <span
+                title="演练流"
+                className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-amber-500/12 px-2 text-xs font-semibold whitespace-nowrap text-amber-700 dark:text-amber-300"
+              >
                 <Zap className="h-3 w-3 shrink-0" />
-                演练流
+                <span className={game.excitement ? 'hidden sm:inline' : ''}>演练</span>
               </span>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             {(isPost || isLive) && onOpenReplay && (
               <button
                 type="button"
@@ -608,7 +754,7 @@ export function GameCard({
                   e.stopPropagation();
                   onOpenReplay(game);
                 }}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap transition active:scale-95 sm:py-1 ${
+                className={`inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-xs font-bold whitespace-nowrap transition active:scale-95 ${
                   isLive
                     ? 'bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:bg-emerald-400/15 dark:text-emerald-300'
                     : 'bg-amber-500/12 text-amber-700 hover:bg-amber-500/22 dark:bg-amber-400/15 dark:text-amber-300'
@@ -617,7 +763,7 @@ export function GameCard({
                 {isLive ? (
                   <>
                     <Radio className="h-3 w-3 shrink-0" />
-                    <span>{spoilerMasked ? '无剧透直播' : '文字直播'}</span>
+                    <span>{spoilerMasked ? '沉浸直播' : '文字直播'}</span>
                   </>
                 ) : (
                   <>
@@ -628,10 +774,13 @@ export function GameCard({
               </button>
             )}
 
-            <div className="flex items-center gap-0.5 text-xs font-semibold whitespace-nowrap text-zinc-400 transition-colors group-hover:text-zinc-800 dark:text-zinc-500 dark:group-hover:text-zinc-200">
-              <span className={(isPost || isLive) && onOpenReplay ? 'hidden sm:inline' : ''}>
-                {isPre ? '前瞻' : spoilerMasked ? '沉浸' : '统计'}
-              </span>
+            <div
+              title={isPre ? '查看赛前前瞻' : '查看技术统计'}
+              className="flex items-center gap-0.5 text-xs font-semibold whitespace-nowrap text-zinc-400 transition-colors group-hover:text-zinc-800 dark:text-zinc-500 dark:group-hover:text-zinc-200"
+            >
+              {!(isPost || isLive) || !onOpenReplay ? (
+                <span>{isPre ? '前瞻' : spoilerMasked ? '沉浸' : '统计'}</span>
+              ) : null}
               <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
             </div>
           </div>
@@ -644,10 +793,22 @@ export function GameCard({
             isLive={isLive}
             isPost={isPost}
             spoilerMasked={spoilerMasked}
-            isScoringSide={game.scoringSide === 'away'}
-            scoringKind={actionMeta.kind}
+            isScoringSide={effectiveScoringSide === 'away'}
+            scoringKind={scoringKindForSide('away')}
             scoreVariant={scoreVariantForSide('away')}
             isFavorite={awayFav}
+            onInspectTeam={
+              onInspectTeam
+                ? () =>
+                    onInspectTeam({
+                      id: game.away.id,
+                      abbr: game.away.abbr,
+                      nameCn: game.away.fullNameCn,
+                      logo: game.away.logo,
+                      color: game.away.color,
+                    })
+                : undefined
+            }
             onToggleFavorite={
               onToggleFavorite
                 ? () =>
@@ -665,10 +826,22 @@ export function GameCard({
             isLive={isLive}
             isPost={isPost}
             spoilerMasked={spoilerMasked}
-            isScoringSide={game.scoringSide === 'home'}
-            scoringKind={actionMeta.kind}
+            isScoringSide={effectiveScoringSide === 'home'}
+            scoringKind={scoringKindForSide('home')}
             scoreVariant={scoreVariantForSide('home')}
             isFavorite={homeFav}
+            onInspectTeam={
+              onInspectTeam
+                ? () =>
+                    onInspectTeam({
+                      id: game.home.id,
+                      abbr: game.home.abbr,
+                      nameCn: game.home.fullNameCn,
+                      logo: game.home.logo,
+                      color: game.home.color,
+                    })
+                : undefined
+            }
             onToggleFavorite={
               onToggleFavorite
                 ? () =>
@@ -736,11 +909,11 @@ export function GameCard({
               <span>偷看比分</span>
             </button>
           </div>
-        ) : isLive && game.lastAction ? (
+        ) : isLive && effectiveLastAction ? (
           <div className="h-7 overflow-hidden">
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.div
-                key={game.lastAction}
+                key={effectiveLastAction}
                 initial={{ opacity: 0, y: 12, scale: 0.985 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -12, scale: 0.985 }}

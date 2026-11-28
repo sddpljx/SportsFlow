@@ -16,6 +16,7 @@ import {
 import type {
   GameDetailResponse,
   GameState,
+  NbaTeamHubSeed,
   NormalizedGame,
   PlayerCardSeed,
 } from './types/nba';
@@ -28,6 +29,7 @@ import {
   addDays,
   getBeijingToday,
   useGameDetail,
+  useNbaLeaders,
   useNbaTimelineHistory,
   useScoreboard,
   useStandings,
@@ -42,6 +44,8 @@ import { AuthModal } from './components/AuthModal';
 import { DateStrip, formatBeijingDateMeta } from './components/DateStrip';
 import { GameCard } from './components/GameCard';
 import { GameDetailSheet, type DetailTab } from './components/GameDetailSheet';
+import { NbaDailyPerformers } from './components/NbaDailyPerformers';
+import { NbaTeamSheet } from './components/NbaTeamSheet';
 import { NbaUpcomingTimeline } from './components/NbaUpcomingTimeline';
 import { PlayerTrendSheet } from './components/PlayerTrendSheet';
 import { StandingsView } from './components/StandingsView';
@@ -51,11 +55,131 @@ import { LolDetailSheet } from './components/LolDetailSheet';
 import { LolStandingsView } from './components/LolStandingsView';
 
 type SportMode = 'nba' | 'lol';
+type LolStatusFilter = 'all' | 'upcoming' | 'completed';
+
+interface InitialUrlState {
+  sport: SportMode;
+  view: 'scores' | 'standings';
+  date: string | null;
+  region: LolRegionFilter;
+  nbaGameId: string | null;
+  lolMatchId: string | null;
+  lolGameNum: number | undefined;
+  nbaTeamAbbr: string | null;
+}
+
+function parseInitialUrl(): InitialUrlState {
+  if (typeof window === 'undefined') {
+    return {
+      sport: 'nba',
+      view: 'scores',
+      date: null,
+      region: 'all',
+      nbaGameId: null,
+      lolMatchId: null,
+      lolGameNum: undefined,
+      nbaTeamAbbr: null,
+    };
+  }
+  const sp = new URLSearchParams(window.location.search);
+  const rawSport = sp.get('sport');
+  const matchParam = sp.get('match');
+  const sport: SportMode =
+    rawSport === 'lol' || (!rawSport && matchParam) ? 'lol' : 'nba';
+  const view = sp.get('view') === 'standings' ? 'standings' : 'scores';
+  const rawDate = sp.get('date');
+  const date = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
+  const rawRegion = sp.get('region');
+  const region: LolRegionFilter =
+    rawRegion === 'lpl' || rawRegion === 'lck' || rawRegion === 'intl'
+      ? rawRegion
+      : 'all';
+  const nbaGameId = sp.get('game') || null;
+  const lolMatchId = matchParam || null;
+  const gNum = Number(sp.get('g'));
+  const lolGameNum = Number.isFinite(gNum) && gNum >= 1 && gNum <= 5 ? gNum : undefined;
+  const rawTeam = sp.get('team');
+  const nbaTeamAbbr = rawTeam ? rawTeam.trim().toUpperCase() : null;
+
+  return {
+    sport,
+    view,
+    date,
+    region,
+    nbaGameId,
+    lolMatchId,
+    lolGameNum,
+    nbaTeamAbbr,
+  };
+}
+
+function makePlaceholderNbaGame(id: string): NormalizedGame {
+  return {
+    id,
+    startTimeIso: new Date().toISOString(),
+    beijingDate: '',
+    beijingTime: '',
+    state: 'post',
+    statusText: '加载中...',
+    period: 4,
+    displayClock: '',
+    away: {
+      id: 'away',
+      abbr: 'NBA',
+      nameCn: '客队',
+      fullNameCn: '加载中',
+      cityCn: '',
+      nameEn: 'Away',
+      logo: '',
+      color: '#52525B',
+      record: '',
+      score: null,
+      winner: false,
+      linescores: [],
+      topPerformers: [],
+    },
+    home: {
+      id: 'home',
+      abbr: 'NBA',
+      nameCn: '主队',
+      fullNameCn: '加载中',
+      cityCn: '',
+      nameEn: 'Home',
+      logo: '',
+      color: '#52525B',
+      record: '',
+      score: null,
+      winner: false,
+      linescores: [],
+      topPerformers: [],
+    },
+  };
+}
+
+function makePlaceholderLolMatch(id: string): LolMatchCardData {
+  return {
+    id,
+    startTimeIso: '',
+    beijingDate: '',
+    beijingTime: '',
+    state: 'completed',
+    statusText: '加载中...',
+    leagueSlug: 'lol',
+    leagueName: 'LOL',
+    leagueLogo: '',
+    blockName: '',
+    bestOf: 3,
+    teamA: { id: 'a', code: '...', name: '加载中', logo: '', gameWins: 0 },
+    teamB: { id: 'b', code: '...', name: '加载中', logo: '', gameWins: 0 },
+  };
+}
 
 export function App() {
   const todayBeijing = getBeijingToday();
-  const [sport, setSport] = useState<SportMode>('nba');
-  const [view, setView] = useState<'scores' | 'standings'>('scores');
+  const initUrl = useMemo(() => parseInitialUrl(), []);
+
+  const [sport, setSport] = useState<SportMode>(initUrl.sport);
+  const [view, setView] = useState<'scores' | 'standings'>(initUrl.view);
   const showDebugTools = useMemo(() => {
     if (!import.meta.env.DEV || typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('debug') === '1';
@@ -65,15 +189,20 @@ export function App() {
   const [noSpoiler, setNoSpoiler] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
-      return window.localStorage.getItem('newsflow:nba:no_spoiler') === '1';
+      const v =
+        window.localStorage.getItem('newsflow:no_spoiler') ??
+        window.localStorage.getItem('newsflow:nba:no_spoiler');
+      return v === '1';
     } catch {
       return false;
     }
   });
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [copiedShare, setCopiedShare] = useState<boolean>(false);
 
   useEffect(() => {
     try {
+      window.localStorage.setItem('newsflow:no_spoiler', noSpoiler ? '1' : '0');
       window.localStorage.setItem('newsflow:nba:no_spoiler', noSpoiler ? '1' : '0');
     } catch {
       // ignore storage errors
@@ -81,13 +210,18 @@ export function App() {
   }, [noSpoiler]);
 
   // NBA State (null = default Upcoming Games Stream; YYYY-MM-DD = Date Filter)
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [selectedNbaGame, setSelectedNbaGame] = useState<NormalizedGame | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(initUrl.date);
+  const [selectedNbaGame, setSelectedNbaGame] = useState<NormalizedGame | null>(() =>
+    initUrl.nbaGameId ? makePlaceholderNbaGame(initUrl.nbaGameId) : null
+  );
   const [detailInitialTab, setDetailInitialTab] = useState<DetailTab>('boxscore');
   const [detailAutoReplay, setDetailAutoReplay] = useState<boolean>(false);
   const [detailOpenNonce, setDetailOpenNonce] = useState<number>(0);
   const [inspectedNbaPlayer, setInspectedNbaPlayer] =
     useState<PlayerCardSeed | null>(null);
+  const [inspectedNbaTeam, setInspectedNbaTeam] = useState<NbaTeamHubSeed | null>(() =>
+    initUrl.nbaTeamAbbr ? { abbr: initUrl.nbaTeamAbbr } : null
+  );
 
   const openNbaGameDetail = useCallback(
     (chosen: NormalizedGame, tab?: DetailTab, autoReplay = false) => {
@@ -111,10 +245,27 @@ export function App() {
   );
 
   // LOL State
-  const [lolRegion, setLolRegion] = useState<LolRegionFilter>('all');
-  const [selectedLolMatch, setSelectedLolMatch] = useState<LolMatchCardData | null>(null);
+  const [lolRegion, setLolRegion] = useState<LolRegionFilter>(initUrl.region);
+  const [lolStatusFilter, setLolStatusFilter] = useState<LolStatusFilter>('all');
+  const [selectedLolMatch, setSelectedLolMatch] = useState<LolMatchCardData | null>(() =>
+    initUrl.lolMatchId ? makePlaceholderLolMatch(initUrl.lolMatchId) : null
+  );
   const [selectedLolGameNum, setSelectedLolGameNum] = useState<number | undefined>(
-    undefined
+    initUrl.lolGameNum
+  );
+
+  const openLolMatchDetail = useCallback(
+    (chosen: LolMatchCardData, explicitGameNum?: number) => {
+      // When anti-spoiler is ON, always open at Game 1 so total games played is never spoiled!
+      const startGame =
+        explicitGameNum ??
+        (noSpoiler && (chosen.state === 'completed' || chosen.state === 'inProgress')
+          ? 1
+          : undefined);
+      setSelectedLolGameNum(startGame);
+      setSelectedLolMatch(chosen);
+    },
+    [noSpoiler]
   );
 
   const [dark, setDark] = useState<boolean>(() =>
@@ -170,6 +321,12 @@ export function App() {
     error: nbaDetailError,
   } = useGameDetail(sport === 'nba' ? selectedNbaGame?.id ?? null : null, simulate);
 
+  useEffect(() => {
+    if (nbaDetail?.game && selectedNbaGame?.id === nbaDetail.game.id) {
+      setSelectedNbaGame(nbaDetail.game);
+    }
+  }, [nbaDetail, selectedNbaGame?.id]);
+
   const handleLiveNbaDetail = useCallback(
     (incoming: GameDetailResponse) => {
       setNbaDetail(incoming);
@@ -191,6 +348,19 @@ export function App() {
     simulate,
     selectedNbaGame?.id ?? null,
     handleLiveNbaDetail
+  );
+
+  const openNbaGameById = useCallback(
+    (gameId: string) => {
+      const known = [
+        ...(nbaBoard?.games ?? []),
+        ...(nbaUpcoming?.liveGames ?? []),
+        ...(nbaUpcoming?.upcomingGroups.flatMap((g) => g.games) ?? []),
+      ].find((g) => g.id === gameId);
+      setInspectedNbaTeam(null);
+      openNbaGameDetail(known ?? makePlaceholderNbaGame(gameId));
+    },
+    [nbaBoard, nbaUpcoming, openNbaGameDetail]
   );
 
   const timelineScrollSnapRef = useRef<{
@@ -253,6 +423,10 @@ export function App() {
     error: nbaStandingsError,
   } = useStandings(sport === 'nba' && view === 'standings');
 
+  const { data: nbaLeaders, loading: nbaLeadersLoading } = useNbaLeaders(
+    sport === 'nba' && view === 'standings'
+  );
+
   // ==========================================================
   // LOL Data Hooks (paused cleanly when sport === 'nba')
   // ==========================================================
@@ -266,6 +440,12 @@ export function App() {
     selectedLolGameNum,
     simulate
   );
+
+  useEffect(() => {
+    if (lolDetail?.match && selectedLolMatch?.id === lolDetail.match.id) {
+      setSelectedLolMatch(lolDetail.match);
+    }
+  }, [lolDetail, selectedLolMatch?.id]);
 
   const handleLiveLolDetail = useCallback(
     (incoming: LolMatchDetailResponse) => {
@@ -301,6 +481,60 @@ export function App() {
     loading: lolStandingsLoading,
     error: lolStandingsError,
   } = useLolStandings(sport === 'lol' && view === 'standings');
+
+  // ==========================================================
+  // URL Deep-Link Synchronization & One-Click Share Link
+  // ==========================================================
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const currentSp = new URLSearchParams(window.location.search);
+    const nextSp = new URLSearchParams();
+
+    if (currentSp.get('debug') === '1') nextSp.set('debug', '1');
+    if (sport !== 'nba') nextSp.set('sport', sport);
+    if (view !== 'scores') nextSp.set('view', view);
+
+    if (sport === 'nba') {
+      if (selectedDate) nextSp.set('date', selectedDate);
+      if (selectedNbaGame?.id) nextSp.set('game', selectedNbaGame.id);
+      else if (inspectedNbaTeam?.abbr) nextSp.set('team', inspectedNbaTeam.abbr);
+    } else {
+      if (lolRegion !== 'all') nextSp.set('region', lolRegion);
+      if (selectedLolMatch?.id) {
+        nextSp.set('match', selectedLolMatch.id);
+        if (selectedLolGameNum) nextSp.set('g', String(selectedLolGameNum));
+      }
+    }
+
+    const qs = nextSp.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}`;
+    const currUrl = `${window.location.pathname}${window.location.search}`;
+    if (nextUrl !== currUrl) {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [
+    sport,
+    view,
+    selectedDate,
+    selectedNbaGame?.id,
+    inspectedNbaTeam?.abbr,
+    lolRegion,
+    selectedLolMatch?.id,
+    selectedLolGameNum,
+  ]);
+
+  const copyShareLink = useCallback(async () => {
+    if (typeof window === 'undefined') return;
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedShare(true);
+      window.setTimeout(() => setCopiedShare(false), 2000);
+    } catch {
+      // Fallback for non-HTTPS clipboard contexts
+      setCopiedShare(true);
+      window.setTimeout(() => setCopiedShare(false), 2000);
+    }
+  }, []);
 
   // ==========================================================
   // Client-Side Favorite Pinning & Filtering (Zero Cache Split!)
@@ -377,7 +611,16 @@ export function App() {
     const isMatchFav = (m: LolMatchCardData) =>
       isFavoriteLol(m.teamA.code) || isFavoriteLol(m.teamB.code);
 
-    const matches = onlyFavorites ? rawLolMatches.filter(isMatchFav) : rawLolMatches;
+    const favFiltered = onlyFavorites
+      ? rawLolMatches.filter(isMatchFav)
+      : rawLolMatches;
+    const matches =
+      lolStatusFilter === 'upcoming'
+        ? favFiltered.filter((m) => m.state !== 'completed')
+        : lolStatusFilter === 'completed'
+        ? favFiltered.filter((m) => m.state === 'completed')
+        : favFiltered;
+
     const sortFavFirst = (arr: LolMatchCardData[]) =>
       [...arr].sort((a, b) => (isMatchFav(a) ? 0 : 1) - (isMatchFav(b) ? 0 : 1));
 
@@ -404,12 +647,21 @@ export function App() {
     }
 
     return { liveList, dateGroups, totalShown: matches.length };
-  }, [rawLolMatches, onlyFavorites, isFavoriteLol, todayBeijing]);
+  }, [rawLolMatches, onlyFavorites, lolStatusFilter, isFavoriteLol, todayBeijing]);
 
   // Desktop Left/Right arrow shortcut for NBA dates
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (sport !== 'nba' || selectedNbaGame || authModalOpen || view !== 'scores') return;
+      if (
+        sport !== 'nba' ||
+        selectedNbaGame ||
+        inspectedNbaTeam ||
+        inspectedNbaPlayer ||
+        authModalOpen ||
+        view !== 'scores'
+      ) {
+        return;
+      }
       if (e.key === 'ArrowLeft') {
         setSelectedDate((d) => addDays(d ?? todayBeijing, -1));
       } else if (e.key === 'ArrowRight') {
@@ -418,7 +670,15 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sport, selectedNbaGame, authModalOpen, view, todayBeijing]);
+  }, [
+    sport,
+    selectedNbaGame,
+    inspectedNbaTeam,
+    inspectedNbaPlayer,
+    authModalOpen,
+    view,
+    todayBeijing,
+  ]);
 
   const lastPulseAt = sport === 'nba' ? nbaPulse : lolPulse;
   const isNbaUpcomingMode = sport === 'nba' && selectedDate === null;
@@ -433,7 +693,72 @@ export function App() {
       ? selectedDate === null
         ? nbaUpcomingGrouped.totalShown
         : rawNbaGames.length
-      : rawLolMatches.length;
+      : lolGrouped.totalShown;
+
+  // ==========================================================
+  // Live Browser Tab Ticker (document.title)
+  // ==========================================================
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (noSpoiler) {
+      document.title = '🔒 防剧透开启 · SportsFlow';
+      return;
+    }
+
+    if (selectedNbaGame && selectedNbaGame.state === 'in') {
+      document.title = `🔴 ${selectedNbaGame.statusText} ${selectedNbaGame.away.nameCn} ${
+        selectedNbaGame.away.score ?? 0
+      }-${selectedNbaGame.home.score ?? 0} ${selectedNbaGame.home.nameCn} · SportsFlow`;
+      return;
+    }
+
+    if (selectedLolMatch && selectedLolMatch.state === 'inProgress') {
+      const r = selectedLolMatch.liveRift;
+      const riftNote = r
+        ? ` (${r.blueKills}:${r.redKills})`
+        : '';
+      document.title = `🔴 ${selectedLolMatch.statusText} ${selectedLolMatch.teamA.code} ${selectedLolMatch.teamA.gameWins}-${selectedLolMatch.teamB.gameWins} ${selectedLolMatch.teamB.code}${riftNote} · SportsFlow`;
+      return;
+    }
+
+    // Prioritize any live favorite game on active sport
+    if (sport === 'nba') {
+      const allLiveNba =
+        selectedDate === null
+          ? nbaUpcoming?.liveGames ?? []
+          : rawNbaGames.filter((g) => g.state === 'in');
+      const favLive = allLiveNba.find(isNbaGameFav) || allLiveNba[0];
+      if (favLive) {
+        document.title = `🔴 ${favLive.statusText} ${favLive.away.nameCn} ${
+          favLive.away.score ?? 0
+        }-${favLive.home.score ?? 0} ${favLive.home.nameCn} · SportsFlow`;
+        return;
+      }
+    } else {
+      const allLiveLol = rawLolMatches.filter((m) => m.state === 'inProgress');
+      const favLiveLol =
+        allLiveLol.find(
+          (m) => isFavoriteLol(m.teamA.code) || isFavoriteLol(m.teamB.code)
+        ) || allLiveLol[0];
+      if (favLiveLol) {
+        document.title = `🔴 ${favLiveLol.statusText} ${favLiveLol.teamA.code} ${favLiveLol.teamA.gameWins}-${favLiveLol.teamB.gameWins} ${favLiveLol.teamB.code} · SportsFlow`;
+        return;
+      }
+    }
+
+    document.title = 'SportsFlow · NBA & LOL 极速实时赛事流';
+  }, [
+    noSpoiler,
+    sport,
+    selectedDate,
+    selectedNbaGame,
+    selectedLolMatch,
+    nbaUpcoming?.liveGames,
+    rawNbaGames,
+    rawLolMatches,
+    isNbaGameFav,
+    isFavoriteLol,
+  ]);
 
   return (
     <div className="min-h-screen overflow-x-clip bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
@@ -486,12 +811,12 @@ export function App() {
             </div>
           </div>
 
-          {/* Right Controls: View Tabs + No-Spoiler + Account + Theme */}
+          {/* Right Controls: View Tabs + Global No-Spoiler + Account + Theme */}
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <div className="inline-flex shrink-0 rounded-xl bg-zinc-200/70 p-0.5 dark:bg-zinc-800/90">
               {[
                 { id: 'scores' as const, label: '赛程', icon: CalendarDays },
-                { id: 'standings' as const, label: '排名', icon: Trophy },
+                { id: 'standings' as const, label: '榜单', icon: Trophy },
               ].map((item) => {
                 const Icon = item.icon;
                 const active = view === item.id;
@@ -520,32 +845,31 @@ export function App() {
               })}
             </div>
 
-            {sport === 'nba' && (
-              <button
-                type="button"
-                onClick={() => setNoSpoiler((v) => !v)}
-                aria-label={noSpoiler ? '关闭防剧透模式' : '开启防剧透模式'}
-                title={
-                  noSpoiler
-                    ? '防剧透模式已开启：隐藏比分与胜负，点击从 0:0 看实况回放'
-                    : '开启防剧透模式：隐藏完赛/直播比分，安心补看实况回放'
-                }
-                className={`flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-bold whitespace-nowrap transition active:scale-95 sm:h-auto sm:w-auto sm:px-3 sm:py-1.5 ${
-                  noSpoiler
-                    ? 'border-violet-500/45 bg-violet-500/14 text-violet-700 dark:border-violet-400/40 dark:bg-violet-400/18 dark:text-violet-300'
-                    : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-white'
-                }`}
-              >
-                {noSpoiler ? (
-                  <EyeOff className="h-3.5 w-3.5 shrink-0 text-violet-600 dark:text-violet-300" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                )}
-                <span className="hidden sm:inline">
-                  {noSpoiler ? '防剧透开' : '防剧透'}
-                </span>
-              </button>
-            )}
+            {/* Global Anti-Spoiler Toggle (covers both NBA & LOL BO3/BO5!) */}
+            <button
+              type="button"
+              onClick={() => setNoSpoiler((v) => !v)}
+              aria-label={noSpoiler ? '关闭防剧透模式' : '开启防剧透模式'}
+              title={
+                noSpoiler
+                  ? '防剧透已开启：隐藏 NBA 比分与 LOL 大比分/决胜局数'
+                  : '开启防剧透模式：隐藏完赛/直播比分与系列赛局数，安心补看'
+              }
+              className={`flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-bold whitespace-nowrap transition active:scale-95 sm:h-auto sm:w-auto sm:px-3 sm:py-1.5 ${
+                noSpoiler
+                  ? 'border-violet-500/45 bg-violet-500/14 text-violet-700 dark:border-violet-400/40 dark:bg-violet-400/18 dark:text-violet-300'
+                  : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:text-white'
+              }`}
+            >
+              {noSpoiler ? (
+                <EyeOff className="h-3.5 w-3.5 shrink-0 text-violet-600 dark:text-violet-300" />
+              ) : (
+                <Eye className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+              )}
+              <span className="hidden sm:inline">
+                {noSpoiler ? '防剧透开' : '防剧透'}
+              </span>
+            </button>
 
             {showDebugTools && (
               <button
@@ -603,7 +927,11 @@ export function App() {
               aria-label="切换深色模式"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-200/80 bg-white text-zinc-600 transition hover:text-zinc-900 active:scale-95 sm:h-9 sm:w-9 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-white"
             >
-              {dark ? <Sun className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <Moon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
+              {dark ? (
+                <Sun className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              ) : (
+                <Moon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              )}
             </button>
           </div>
         </div>
@@ -631,7 +959,7 @@ export function App() {
       <main className="mx-auto max-w-6xl px-3.5 py-4 sm:px-6 sm:py-7">
         {view === 'scores' ? (
           <div className="space-y-4 sm:space-y-5">
-            {/* Clean Match Summary + Favorites Filter Bar */}
+            {/* Clean Match Summary + Status / Favorites Filter Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 sm:text-[13px] dark:text-zinc-400">
               <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-2.5">
                 {liveMatchCount > 0 ? (
@@ -650,7 +978,7 @@ export function App() {
                       ? `接下来共 ${totalMatchCount} 场待开赛`
                       : sport === 'nba' && selectedDate
                       ? `${formatBeijingDateMeta(selectedDate, todayBeijing).monthDay} · 共 ${totalMatchCount} 场比赛`
-                      : `共 ${totalMatchCount} 场比赛`}
+                      : `共 ${totalMatchCount} 场系列赛`}
                   </span>
                 ) : (
                   <span />
@@ -664,6 +992,34 @@ export function App() {
                   >
                     ← 返回近期流
                   </button>
+                )}
+
+                {sport === 'lol' && (
+                  <div className="inline-flex rounded-full bg-zinc-200/65 p-0.5 text-[11px] font-bold dark:bg-zinc-800/85">
+                    {(
+                      [
+                        { id: 'all' as const, label: '全部' },
+                        { id: 'upcoming' as const, label: '直播 / 待赛' },
+                        { id: 'completed' as const, label: '完赛回看' },
+                      ] as const
+                    ).map((f) => {
+                      const active = lolStatusFilter === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setLolStatusFilter(f.id)}
+                          className={`rounded-full px-2.5 py-0.5 transition ${
+                            active
+                              ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-700 dark:text-white'
+                              : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
 
@@ -727,7 +1083,6 @@ export function App() {
             {/* ==================== NBA SCORES VIEW ==================== */}
             {sport === 'nba' ? (
               selectedDate === null ? (
-                /* ---- Default Mode: Upcoming & Live Multi-Day Stream ---- */
                 nbaLoading && !nbaUpcoming ? (
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                     {Array.from({ length: 6 }).map((_, i) => (
@@ -772,10 +1127,10 @@ export function App() {
                     isFavoriteTeam={isFavoriteNba}
                     onToggleFavorite={toggleFavorite}
                     onInspectPlayer={setInspectedNbaPlayer}
+                    onInspectTeam={setInspectedNbaTeam}
                   />
                 )
-              ) : /* ---- Retained Single-Date Filter Mode ---- */ nbaLoading &&
-                !nbaBoard ? (
+              ) : nbaLoading && !nbaBoard ? (
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {Array.from({ length: 6 }).map((_, i) => (
                     <div
@@ -844,28 +1199,39 @@ export function App() {
                   </div>
                 </div>
               ) : (
-                <motion.div
-                  key={`nba-${selectedDate}-${onlyFavorites ? 'fav' : 'all'}`}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.18 }}
-                  className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
-                >
-                  {nbaGames.map((g) => (
-                    <GameCard
-                      key={g.id}
-                      game={g}
-                      noSpoiler={noSpoiler}
-                      onSelect={(chosen) => openNbaGameDetail(chosen)}
-                      onOpenReplay={(chosen) =>
-                        openNbaGameDetail(chosen, 'live', chosen.state === 'post')
-                      }
-                      isFavoriteTeam={isFavoriteNba}
-                      onToggleFavorite={toggleFavorite}
-                      onInspectPlayer={setInspectedNbaPlayer}
-                    />
-                  ))}
-                </motion.div>
+                <div className="space-y-5">
+                  <NbaDailyPerformers
+                    games={nbaGames}
+                    title="当日高光球星 Top 5"
+                    noSpoiler={noSpoiler}
+                    onInspectPlayer={setInspectedNbaPlayer}
+                    onSelectGame={(chosen) => openNbaGameDetail(chosen)}
+                  />
+
+                  <motion.div
+                    key={`nba-${selectedDate}-${onlyFavorites ? 'fav' : 'all'}`}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18 }}
+                    className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+                  >
+                    {nbaGames.map((g) => (
+                      <GameCard
+                        key={g.id}
+                        game={g}
+                        noSpoiler={noSpoiler}
+                        onSelect={(chosen) => openNbaGameDetail(chosen)}
+                        onOpenReplay={(chosen) =>
+                          openNbaGameDetail(chosen, 'live', chosen.state === 'post')
+                        }
+                        isFavoriteTeam={isFavoriteNba}
+                        onToggleFavorite={toggleFavorite}
+                        onInspectPlayer={setInspectedNbaPlayer}
+                        onInspectTeam={setInspectedNbaTeam}
+                      />
+                    ))}
+                  </motion.div>
+                </div>
               )
             ) : /* ==================== LOL SCORES VIEW ==================== */ lolLoading &&
               !lolSched ? (
@@ -893,12 +1259,17 @@ export function App() {
                 <p className="text-base font-bold text-zinc-700 dark:text-zinc-300">
                   {onlyFavorites && rawLolMatches.length > 0
                     ? '当前赛区列表暂无你关注的战队对局'
+                    : lolStatusFilter !== 'all'
+                    ? '当前筛选状态下暂无对局'
                     : '暂无 LOL 赛程数据'}
                 </p>
-                {onlyFavorites && rawLolMatches.length > 0 && (
+                {(onlyFavorites || lolStatusFilter !== 'all') && (
                   <button
                     type="button"
-                    onClick={() => setOnlyFavorites(false)}
+                    onClick={() => {
+                      setOnlyFavorites(false);
+                      setLolStatusFilter('all');
+                    }}
                     className="mt-4 rounded-full bg-zinc-900 px-4 py-2 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950"
                   >
                     显示全部赛程
@@ -907,7 +1278,7 @@ export function App() {
               </div>
             ) : (
               <motion.div
-                key={`lol-${lolRegion}-${onlyFavorites ? 'fav' : 'all'}`}
+                key={`lol-${lolRegion}-${lolStatusFilter}-${onlyFavorites ? 'fav' : 'all'}`}
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.18 }}
@@ -917,17 +1288,15 @@ export function App() {
                   <section className="space-y-3">
                     <div className="flex items-center gap-2 px-0.5 text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
                       <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />
-                      <span>焦点对局实时进行中</span>
+                      <span>焦点对局实时进行中 · 峡谷经济与资源同步推送</span>
                     </div>
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                       {lolGrouped.liveList.map((m) => (
                         <LolMatchCard
                           key={m.id}
                           match={m}
-                          onSelect={(chosen) => {
-                            setSelectedLolGameNum(undefined);
-                            setSelectedLolMatch(chosen);
-                          }}
+                          noSpoiler={noSpoiler}
+                          onSelect={(chosen) => openLolMatchDetail(chosen)}
                           isFavoriteTeam={isFavoriteLol}
                           onToggleFavorite={toggleFavorite}
                         />
@@ -952,10 +1321,8 @@ export function App() {
                         <LolMatchCard
                           key={m.id}
                           match={m}
-                          onSelect={(chosen) => {
-                            setSelectedLolGameNum(undefined);
-                            setSelectedLolMatch(chosen);
-                          }}
+                          noSpoiler={noSpoiler}
+                          onSelect={(chosen) => openLolMatchDetail(chosen)}
                           isFavoriteTeam={isFavoriteLol}
                           onToggleFavorite={toggleFavorite}
                         />
@@ -966,21 +1333,28 @@ export function App() {
               </motion.div>
             )}
           </div>
-        ) : /* ==================== STANDINGS VIEW ==================== */ sport === 'nba' ? (
+        ) : /* ==================== STANDINGS / LEADERS / BRACKETS VIEW ==================== */ sport ===
+          'nba' ? (
           <StandingsView
             data={nbaStandings}
             loading={nbaStandingsLoading}
             error={nbaStandingsError}
+            leadersData={nbaLeaders}
+            leadersLoading={nbaLeadersLoading}
             isFavoriteTeam={isFavoriteNba}
             onToggleFavorite={toggleFavorite}
+            onInspectTeam={setInspectedNbaTeam}
+            onInspectPlayer={setInspectedNbaPlayer}
           />
         ) : (
           <LolStandingsView
             data={lolStandings}
             loading={lolStandingsLoading}
             error={lolStandingsError}
+            noSpoiler={noSpoiler}
             isFavoriteTeam={isFavoriteLol}
             onToggleFavorite={toggleFavorite}
+            onSelectMatch={(chosen) => openLolMatchDetail(chosen)}
           />
         )}
       </main>
@@ -993,7 +1367,7 @@ export function App() {
           <span className="text-zinc-300 dark:text-zinc-700">/</span>
           <span>©️Galaxy_Ron</span>
           <span className="rounded-full border border-zinc-200/80 bg-zinc-100/80 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-            v1.6.0
+            v1.7.0
           </span>
         </div>
       </footer>
@@ -1010,9 +1384,26 @@ export function App() {
         openNonce={detailOpenNonce}
         onClose={() => setSelectedNbaGame(null)}
         onInspectPlayer={setInspectedNbaPlayer}
+        onInspectTeam={setInspectedNbaTeam}
+        onShareLink={copyShareLink}
+        copiedShare={copiedShare}
       />
 
-      {/* NBA Player Recent 10-Game Trend Sheet */}
+      {/* NBA Team Hub Sheet (z-[55], stacks above GameDetailSheet & below PlayerTrendSheet) */}
+      <NbaTeamSheet
+        seed={inspectedNbaTeam}
+        noSpoiler={noSpoiler}
+        isFavoriteTeam={isFavoriteNba}
+        onToggleFavorite={toggleFavorite}
+        onSelectGameId={openNbaGameById}
+        onInspectPlayer={setInspectedNbaPlayer}
+        onSwitchTeam={setInspectedNbaTeam}
+        onShareLink={copyShareLink}
+        copiedShare={copiedShare}
+        onClose={() => setInspectedNbaTeam(null)}
+      />
+
+      {/* NBA Player Recent 10-Game Trend Sheet (z-[60]) */}
       <PlayerTrendSheet
         seed={inspectedNbaPlayer}
         onClose={() => setInspectedNbaPlayer(null)}
@@ -1024,8 +1415,11 @@ export function App() {
         detail={lolDetail}
         loading={lolDetailLoading}
         error={lolDetailError}
+        noSpoiler={noSpoiler}
         selectedGameNum={selectedLolGameNum}
         onSelectGameNum={(num) => setSelectedLolGameNum(num)}
+        onShareLink={copyShareLink}
+        copiedShare={copiedShare}
         onClose={() => {
           setSelectedLolMatch(null);
           setSelectedLolGameNum(undefined);

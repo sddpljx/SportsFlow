@@ -4,6 +4,8 @@ import { serveStatic } from 'hono/bun';
 import { streamSSE } from 'hono/streaming';
 import {
   getGameDetail,
+  getNbaLeaders,
+  getNbaTeamHub,
   getPlayerGameLog,
   getScoreboardByBeijingDate,
   getStandings,
@@ -88,6 +90,25 @@ app.get('/api/nba/standings', async (c) => {
   }
 });
 
+app.get('/api/nba/leaders', async (c) => {
+  try {
+    const leaders = await getNbaLeaders();
+    return c.json(leaders);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load NBA leaders' }, 502);
+  }
+});
+
+app.get('/api/nba/team/:key', async (c) => {
+  const key = c.req.param('key');
+  try {
+    const hub = await getNbaTeamHub(key);
+    return c.json(hub);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load NBA team hub' }, 502);
+  }
+});
+
 app.get('/api/nba/player/:id/gamelog', async (c) => {
   const id = c.req.param('id');
   try {
@@ -128,10 +149,10 @@ app.get('/api/nba/stream', (c) => {
             {
               key: `nba:upcoming:${modeTag}`,
               eventName: 'upcomingScoreboard',
-              fetcher: () => getUpcomingScoreboard(simulate),
+              fetcher: () => getUpcomingScoreboard(simulate, { allowStale: false }),
               resolveIntervalMs: (up) => {
                 if (simulate) return 2200;
-                return up.liveCount > 0 ? 10_000 : 45_000;
+                return up.liveCount > 0 ? 6_500 : 45_000;
               },
             },
             (event, payloadJson, seq) => {
@@ -148,11 +169,11 @@ app.get('/api/nba/stream', (c) => {
             {
               key: `nba:board:${date}:${modeTag}`,
               eventName: 'scoreboard',
-              fetcher: () => getScoreboardByBeijingDate(date, simulate),
+              fetcher: () => getScoreboardByBeijingDate(date, simulate, { allowStale: false }),
               resolveIntervalMs: (board) => {
                 if (simulate) return 2200;
                 if (board.immutable) return null;
-                return board.liveCount > 0 ? 10_000 : 60_000;
+                return board.liveCount > 0 ? 6_500 : 60_000;
               },
             },
             (event, payloadJson, seq) => {
@@ -171,11 +192,11 @@ app.get('/api/nba/stream', (c) => {
           {
             key: `nba:game:${watchGameId}:${modeTag}`,
             eventName: 'gameDetail',
-            fetcher: () => getGameDetail(watchGameId, simulate),
+            fetcher: () => getGameDetail(watchGameId, simulate, { allowStale: false }),
             resolveIntervalMs: (detail) => {
               if (simulate) return 2200;
               if (detail.game.state === 'post') return null;
-              return detail.game.state === 'in' ? 10_000 : 60_000;
+              return detail.game.state === 'in' ? 6_000 : 60_000;
             },
           },
           (event, payloadJson, seq) => {

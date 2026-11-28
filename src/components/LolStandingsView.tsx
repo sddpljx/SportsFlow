@@ -1,15 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Star } from 'lucide-react';
-import type { LolStandingGroup, LolStandingsResponse } from '../types/lol';
+import { ChevronRight, GitBranch, ListOrdered, Star } from 'lucide-react';
+import type {
+  LolBracketMatch,
+  LolBracketStage,
+  LolMatchCardData,
+  LolStandingGroup,
+  LolStandingsResponse,
+} from '../types/lol';
 import type { FavoriteTeam } from '../types/user';
 
 interface LolStandingsViewProps {
   data: LolStandingsResponse | null;
   loading: boolean;
   error: string | null;
+  noSpoiler?: boolean;
   isFavoriteTeam?: (teamKey: string) => boolean;
   onToggleFavorite?: (team: FavoriteTeam) => void;
+  onSelectMatch?: (match: LolMatchCardData) => void;
 }
 
 function GroupCard({
@@ -149,14 +157,257 @@ function GroupCard({
   );
 }
 
+function BracketMatchNode({
+  match,
+  leagueName,
+  stageName,
+  noSpoiler,
+  isFavoriteTeam,
+  onSelectMatch,
+}: {
+  match: LolBracketMatch;
+  leagueName: string;
+  stageName: string;
+  noSpoiler?: boolean;
+  isFavoriteTeam?: (teamKey: string) => boolean;
+  onSelectMatch?: (card: LolMatchCardData) => void;
+}) {
+  const isCompleted = match.state === 'completed';
+  const isLive = match.state === 'inProgress';
+  const masked = Boolean(noSpoiler && (isCompleted || isLive));
+  const aFav = match.teamA.code !== 'TBD' && Boolean(isFavoriteTeam?.(match.teamA.code));
+  const bFav = match.teamB.code !== 'TBD' && Boolean(isFavoriteTeam?.(match.teamB.code));
+  const canOpen =
+    Boolean(onSelectMatch) &&
+    match.teamA.code !== 'TBD' &&
+    match.teamB.code !== 'TBD' &&
+    (isCompleted || isLive);
+
+  const openDetail = () => {
+    if (!canOpen || !onSelectMatch) return;
+    onSelectMatch({
+      id: match.id,
+      startTimeIso: '',
+      beijingDate: '',
+      beijingTime: '',
+      state: match.state,
+      statusText: isLive ? '进行中' : isCompleted ? '已结束' : '待定',
+      leagueSlug: leagueName.toLowerCase(),
+      leagueName,
+      leagueLogo: '',
+      blockName: stageName,
+      bestOf: match.bestOf,
+      teamA: {
+        id: match.teamA.id,
+        code: match.teamA.code,
+        name: match.teamA.name,
+        logo: match.teamA.logo,
+        gameWins: match.teamA.gameWins,
+      },
+      teamB: {
+        id: match.teamB.id,
+        code: match.teamB.code,
+        name: match.teamB.name,
+        logo: match.teamB.logo,
+        gameWins: match.teamB.gameWins,
+      },
+    });
+  };
+
+  const renderTeamLine = (t: LolBracketMatch['teamA'], fav: boolean) => {
+    const won = !masked && t.outcome === 'win';
+    const lost = !masked && t.outcome === 'loss';
+    return (
+      <div
+        className={`flex items-center justify-between gap-2.5 px-3 py-2 ${
+          won ? 'bg-emerald-500/[0.05] dark:bg-emerald-400/[0.07]' : ''
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-900 p-1 ring-1 ring-black/10 dark:bg-zinc-800 dark:ring-white/10">
+            {t.logo ? (
+              <img src={t.logo} alt={t.code} className="h-full w-full object-contain" />
+            ) : (
+              <span className="text-[10px] font-bold text-zinc-400">{t.code}</span>
+            )}
+          </div>
+          <span
+            className={`truncate text-sm font-extrabold ${
+              lost
+                ? 'text-zinc-400 dark:text-zinc-500'
+                : 'text-zinc-900 dark:text-zinc-100'
+            }`}
+          >
+            {t.code}
+          </span>
+          {fav && <Star className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-400" />}
+        </div>
+
+        {masked ? (
+          <span className="text-xs font-black tracking-widest text-zinc-400 select-none">
+            •
+          </span>
+        ) : isCompleted || isLive ? (
+          <span
+            className={`score-display text-base font-black tabular-nums ${
+              won
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : lost
+                ? 'text-zinc-400 dark:text-zinc-500'
+                : 'text-zinc-800 dark:text-zinc-200'
+            }`}
+          >
+            {t.gameWins}
+          </span>
+        ) : (
+          <span className="text-xs text-zinc-300 dark:text-zinc-600">—</span>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      onClick={openDetail}
+      role={canOpen ? 'button' : undefined}
+      tabIndex={canOpen ? 0 : undefined}
+      onKeyDown={(e) => {
+        if (canOpen && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          openDetail();
+        }
+      }}
+      className={`group overflow-hidden rounded-2xl border bg-white transition-all dark:bg-zinc-900 ${
+        aFav || bFav
+          ? 'border-amber-400/60 shadow-xs dark:border-amber-500/40'
+          : 'border-zinc-200/85 shadow-2xs dark:border-zinc-800'
+      } ${
+        canOpen
+          ? 'cursor-pointer hover:-translate-y-0.5 hover:border-zinc-300 hover:shadow-md dark:hover:border-zinc-700'
+          : ''
+      }`}
+    >
+      <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+        {renderTeamLine(match.teamA, aFav)}
+        {renderTeamLine(match.teamB, bFav)}
+      </div>
+      {canOpen && (
+        <div className="flex items-center justify-between border-t border-zinc-100 bg-zinc-50/80 px-3 py-1 text-[11px] font-semibold text-zinc-400 group-hover:text-zinc-700 dark:border-zinc-800/80 dark:bg-zinc-800/45 dark:group-hover:text-zinc-200">
+          <span>BO{match.bestOf} 系列赛</span>
+          <span className="inline-flex items-center gap-0.5">
+            <span>对局复盘</span>
+            <ChevronRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BracketStageView({
+  stages,
+  leagueLabel,
+  noSpoiler,
+  isFavoriteTeam,
+  onSelectMatch,
+}: {
+  stages: LolBracketStage[];
+  leagueLabel: string;
+  noSpoiler?: boolean;
+  isFavoriteTeam?: (teamKey: string) => boolean;
+  onSelectMatch?: (card: LolMatchCardData) => void;
+}) {
+  const [stageIdx, setStageIdx] = useState(0);
+
+  useEffect(() => {
+    setStageIdx(0);
+  }, [stages]);
+
+  const activeStage = stages[stageIdx] ?? stages[0];
+  if (!activeStage) return null;
+
+  return (
+    <div className="space-y-4">
+      {stages.length > 1 && (
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {stages.map((st, idx) => {
+            const active = idx === stageIdx;
+            return (
+              <button
+                key={`${st.stageSlug}-${idx}`}
+                type="button"
+                onClick={() => setStageIdx(idx)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition ${
+                  active
+                    ? 'bg-zinc-900 text-white shadow-2xs dark:bg-zinc-100 dark:text-zinc-950'
+                    : 'bg-white text-zinc-600 ring-1 ring-zinc-200/80 hover:text-zinc-900 dark:bg-zinc-900 dark:text-zinc-400 dark:ring-zinc-800 dark:hover:text-white'
+                }`}
+              >
+                {st.stageName}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="no-scrollbar -mx-1 flex gap-4 overflow-x-auto px-1 pb-2">
+        {activeStage.rounds.map((round) => (
+          <div
+            key={round.roundIndex}
+            className="flex w-[248px] shrink-0 flex-col gap-3 sm:w-[272px]"
+          >
+            <div className="flex items-center justify-between rounded-xl bg-zinc-100/90 px-3.5 py-2 text-xs font-extrabold text-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200">
+              <span>{round.title}</span>
+              <span className="text-[11px] font-semibold text-zinc-400 tabular-nums">
+                {round.matches.length} 场
+              </span>
+            </div>
+
+            <div className="flex flex-1 flex-col justify-around gap-3">
+              {round.matches.map((m) => (
+                <BracketMatchNode
+                  key={m.id}
+                  match={m}
+                  leagueName={leagueLabel}
+                  stageName={activeStage.stageName}
+                  noSpoiler={noSpoiler}
+                  isFavoriteTeam={isFavoriteTeam}
+                  onSelectMatch={onSelectMatch}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function LolStandingsView({
   data,
   loading,
   error,
+  noSpoiler = false,
   isFavoriteTeam,
   onToggleFavorite,
+  onSelectMatch,
 }: LolStandingsViewProps) {
-  const [league, setLeague] = useState<'lpl' | 'lck'>('lpl');
+  const [league, setLeague] = useState<'lpl' | 'lck' | 'worlds'>('lpl');
+  const [subMode, setSubMode] = useState<'groups' | 'bracket'>('groups');
+
+  const activeBlock =
+    league === 'lpl' ? data?.lpl : league === 'lck' ? data?.lck : data?.worlds;
+
+  const hasGroups = (activeBlock?.groups?.length ?? 0) > 0;
+  const hasBrackets = (activeBlock?.bracketStages?.length ?? 0) > 0;
+
+  useEffect(() => {
+    if (!hasGroups && hasBrackets) {
+      setSubMode('bracket');
+    } else if (hasGroups && !hasBrackets) {
+      setSubMode('groups');
+    }
+  }, [league, hasGroups, hasBrackets]);
 
   if (loading && !data) {
     return (
@@ -179,9 +430,10 @@ export function LolStandingsView({
     );
   }
 
-  if (!data) return null;
+  if (!data || !activeBlock) return null;
 
-  const activeBlock = league === 'lpl' ? data.lpl : data.lck;
+  const leagueLabel =
+    league === 'lpl' ? 'LPL' : league === 'lck' ? 'LCK' : '全球总决赛';
 
   return (
     <motion.div
@@ -190,35 +442,75 @@ export function LolStandingsView({
       transition={{ type: 'spring', stiffness: 400, damping: 32 }}
       className="space-y-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-2xl bg-zinc-200/70 p-1 dark:bg-zinc-800/90">
-          {[
-            { id: 'lpl' as const, label: 'LPL 中国赛区' },
-            { id: 'lck' as const, label: 'LCK 韩国赛区' },
-          ].map((item) => {
-            const active = league === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setLeague(item.id)}
-                className={`relative rounded-xl px-4 py-1.5 text-[13px] font-bold transition-colors ${
-                  active
-                    ? 'text-zinc-900 dark:text-white'
-                    : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
-                }`}
-              >
-                {active && (
-                  <motion.div
-                    layoutId="lol-standings-league-pill"
-                    transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-                    className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
-                  />
-                )}
-                <span className="relative z-10">{item.label}</span>
-              </button>
-            );
-          })}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* League Switcher */}
+          <div className="inline-flex rounded-2xl bg-zinc-200/70 p-1 dark:bg-zinc-800/90">
+            {[
+              { id: 'lpl' as const, label: 'LPL 中国', full: 'LPL 中国赛区' },
+              { id: 'lck' as const, label: 'LCK 韩国', full: 'LCK 韩国赛区' },
+              { id: 'worlds' as const, label: '全球总决赛', full: '全球总决赛' },
+            ].map((item) => {
+              const active = league === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setLeague(item.id)}
+                  className={`relative rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors sm:px-4 sm:text-[13px] ${
+                    active
+                      ? 'text-zinc-900 dark:text-white'
+                      : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
+                  }`}
+                >
+                  {active && (
+                    <motion.div
+                      layoutId="lol-standings-league-pill"
+                      transition={{ type: 'spring', stiffness: 520, damping: 36 }}
+                      className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
+                    />
+                  )}
+                  <span className="relative z-10 sm:hidden">{item.label}</span>
+                  <span className="relative z-10 hidden sm:inline">{item.full}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Groups vs Knockout Bracket Switcher */}
+          {hasGroups && hasBrackets && (
+            <div className="inline-flex rounded-2xl bg-zinc-200/70 p-1 dark:bg-zinc-800/90">
+              {[
+                { id: 'groups' as const, label: '积分榜', icon: ListOrdered },
+                { id: 'bracket' as const, label: '淘汰赛对阵图', icon: GitBranch },
+              ].map((m) => {
+                const Icon = m.icon;
+                const active = subMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setSubMode(m.id)}
+                    className={`relative flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors sm:text-[13px] ${
+                      active
+                        ? 'text-zinc-900 dark:text-white'
+                        : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
+                    }`}
+                  >
+                    {active && (
+                      <motion.div
+                        layoutId="lol-standings-submode-pill"
+                        transition={{ type: 'spring', stiffness: 520, damping: 36 }}
+                        className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
+                      />
+                    )}
+                    <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />
+                    <span className="relative z-10">{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <span className="text-xs font-semibold text-zinc-500 tabular-nums dark:text-zinc-400">
@@ -226,16 +518,26 @@ export function LolStandingsView({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {activeBlock.groups.map((grp, i) => (
-          <GroupCard
-            key={`${grp.groupName}-${i}`}
-            group={grp}
-            isFavoriteTeam={isFavoriteTeam}
-            onToggleFavorite={onToggleFavorite}
-          />
-        ))}
-      </div>
+      {subMode === 'bracket' && hasBrackets ? (
+        <BracketStageView
+          stages={activeBlock.bracketStages}
+          leagueLabel={leagueLabel}
+          noSpoiler={noSpoiler}
+          isFavoriteTeam={isFavoriteTeam}
+          onSelectMatch={onSelectMatch}
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {activeBlock.groups.map((grp, i) => (
+            <GroupCard
+              key={`${grp.groupName}-${i}`}
+              group={grp}
+              isFavoriteTeam={isFavoriteTeam}
+              onToggleFavorite={onToggleFavorite}
+            />
+          ))}
+        </div>
+      )}
     </motion.div>
   );
 }

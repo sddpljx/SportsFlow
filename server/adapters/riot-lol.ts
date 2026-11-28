@@ -1,11 +1,17 @@
 import type {
+  LolBracketMatch,
+  LolBracketRound,
+  LolBracketStage,
+  LolBracketTeam,
   LolGameNavItem,
   LolGoldDiffPoint,
+  LolLeagueStandingsBlock,
   LolLiveRiftOverview,
   LolMatchCardData,
   LolMatchDetailResponse,
   LolMatchState,
   LolPlayerGameStats,
+  LolPlayerItem,
   LolRegionFilter,
   LolRole,
   LolScheduleResponse,
@@ -38,6 +44,16 @@ const LEAGUE_LABEL_CN: Record<string, string> = {
   first_stand: '全球先锋赛',
   demacia_cup: '德玛西亚杯',
   kespa_cup: 'KeSPA 杯',
+};
+
+const DRAGON_NAME_CN: Record<string, string> = {
+  infernal: '炼狱火龙',
+  mountain: '山脉土龙',
+  ocean: '海洋水龙',
+  cloud: '云端风龙',
+  hextech: '海克斯亚龙',
+  chemtech: '炼金亚龙',
+  elder: '远古巨龙',
 };
 
 const ROLE_CN: Record<LolRole, string> = {
@@ -103,7 +119,7 @@ async function fetchLiveStats(path: string, startingTime?: string): Promise<any 
 }
 
 // ============================================================
-// Riot Data Dragon (Latest Patch + Simplified Chinese Champions)
+// Riot Data Dragon (Latest Patch + Simplified Chinese Champions & Items)
 // ============================================================
 interface DDragonDict {
   version: string;
@@ -115,20 +131,30 @@ interface DDragonDict {
       avatarUrl: string;
     }
   >;
+  items: Record<
+    number,
+    {
+      nameCn: string;
+      descCn?: string;
+      totalGold?: number;
+    }
+  >;
 }
 
 async function getDDragonDict(): Promise<DDragonDict> {
   const { data } = await apiCache.getOrFetch(
-    'lol:ddragon:zh_CN',
+    'lol:ddragon:zh_CN:v2',
     12 * 3600_000,
     async () => {
       const verRes = await fetch('https://ddragon.leagueoflegends.com/api/versions.json');
       const versions: string[] = verRes.ok ? await verRes.json() : ['16.23.1'];
       const version = versions[0] || '16.23.1';
 
-      const champRes = await fetch(
-        `https://ddragon.leagueoflegends.com/cdn/${version}/data/zh_CN/champion.json`
-      );
+      const [champRes, itemRes] = await Promise.all([
+        fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/zh_CN/champion.json`),
+        fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/zh_CN/item.json`),
+      ]);
+
       const champJson: any = champRes.ok ? await champRes.json() : { data: {} };
       const rawData = champJson?.data || {};
 
@@ -136,7 +162,6 @@ async function getDDragonDict(): Promise<DDragonDict> {
       for (const key of Object.keys(rawData)) {
         const c = rawData[key];
         const id = String(c.id || key);
-        // In zh_CN Data Dragon: `title` is the champion's proper name (e.g. 阿狸, 奎桑提, 李青), `name` is epithet (九尾妖狐)
         const nameCn = String(c.title || c.name || id);
         const avatarUrl = `https://ddragon.leagueoflegends.com/cdn/${version}/img/champion/${
           c.image?.full || `${id}.png`
@@ -145,7 +170,25 @@ async function getDDragonDict(): Promise<DDragonDict> {
         champions[id.toLowerCase()] = { id, nameCn, avatarUrl };
       }
 
-      return { version, champions };
+      const itemJson: any = itemRes.ok ? await itemRes.json() : { data: {} };
+      const rawItems = itemJson?.data || {};
+      const items: DDragonDict['items'] = {};
+      for (const idStr of Object.keys(rawItems)) {
+        const idNum = Number(idStr);
+        if (!Number.isFinite(idNum)) continue;
+        const it = rawItems[idStr];
+        const nameCn = String(it?.name || '').replace(/<[^>]+>/g, '').trim();
+        if (!nameCn) continue;
+        const plain = String(it?.plaintext || '').replace(/<[^>]+>/g, '').trim();
+        const totalGold = Number(it?.gold?.total || 0);
+        items[idNum] = {
+          nameCn,
+          descCn: plain || undefined,
+          totalGold: totalGold > 0 ? totalGold : undefined,
+        };
+      }
+
+      return { version, champions, items };
     },
     48 * 3600_000
   );
@@ -162,13 +205,18 @@ function resolveChampion(dd: DDragonDict, championId: string) {
   };
 }
 
+function cleanSummonerName(rawSummoner: string): string {
+  const trimmed = String(rawSummoner || '').trim();
+  return trimmed.includes(' ') ? trimmed.split(' ').slice(1).join(' ') : trimmed;
+}
+
 function roundTo10SecIso(ms: number): string {
   const rounded = Math.floor(ms / 10_000) * 10_000;
   return new Date(rounded).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 // ============================================================
-// Schedule Normalization
+// Schedule Normalization & Real Live Rift HUD Enrichment
 // ============================================================
 function normalizeMatchEvent(ev: any): LolMatchCardData | null {
   if (!ev?.match?.id) return null;
@@ -250,7 +298,7 @@ async function fetchLeagueEvents(leagueIdParam: string, cacheKey: string): Promi
       staleMs: 180_000,
       resolvePolicy: (list) => {
         if (list.some((m) => m.state === 'inProgress')) {
-          return { ttlMs: 15_000, staleMs: 60_000 };
+          return { ttlMs: 10_000, staleMs: 0, persist: false };
         }
         const now = Date.now();
         let minDelta = Infinity;
@@ -270,6 +318,218 @@ async function fetchLeagueEvents(leagueIdParam: string, cacheKey: string): Promi
     }
   );
   return data;
+}
+
+/**
+ * Enrich a genuine live ('inProgress') match card with Riot LiveStats window frames
+ * so the real live card displays live kills, gold tug-of-war, objectives, and live action!
+ */
+async function enrichRealLiveMatch(
+  base: LolMatchCardData,
+  dd: DDragonDict
+): Promise<LolMatchCardData> {
+  try {
+    const { data: liveExtra } = await apiCache.getOrFetch(
+      `lol:liverift:v1:${base.id}`,
+      7_500,
+      async () => {
+        const evJson = await fetchLolGw('getEventDetails', { id: base.id });
+        const ev = evJson?.data?.event;
+        const rawGames: any[] = Array.isArray(ev?.match?.games) ? ev.match.games : [];
+        const rawTeams: any[] = Array.isArray(ev?.match?.teams) ? ev.match.teams : [];
+
+        const teamCodeById = new Map<string, string>();
+        let winsA = base.teamA.gameWins;
+        let winsB = base.teamB.gameWins;
+        for (const t of rawTeams) {
+          const tid = String(t?.id || '');
+          const code = String(t?.code || '');
+          if (tid && code) teamCodeById.set(tid, code);
+          if (code === base.teamA.code && typeof t?.result?.gameWins === 'number') {
+            winsA = Number(t.result.gameWins);
+          }
+          if (code === base.teamB.code && typeof t?.result?.gameWins === 'number') {
+            winsB = Number(t.result.gameWins);
+          }
+        }
+
+        const activeRawGame =
+          rawGames.find((g) => g?.state === 'inProgress') ||
+          [...rawGames].reverse().find((g) => g?.state === 'completed');
+
+        if (!activeRawGame?.id) return null;
+
+        const gameId = String(activeRawGame.id);
+        const gameNumber = Number(activeRawGame.number || winsA + winsB + 1);
+
+        const [initWin, liveWin] = await Promise.all([
+          fetchLiveStats(`window/${gameId}`),
+          fetchLiveStats(`window/${gameId}`, roundTo10SecIso(Date.now() - 30_000)),
+        ]);
+
+        const meta = liveWin?.gameMetadata || initWin?.gameMetadata;
+        const frames: any[] = liveWin?.frames?.length
+          ? liveWin.frames
+          : initWin?.frames?.length
+          ? initWin.frames
+          : [];
+        if (!meta || frames.length === 0) {
+          return {
+            winsA,
+            winsB,
+            statusText: `第${gameNumber}局 BP / 准备中`,
+            liveRift: undefined as LolLiveRiftOverview | undefined,
+          };
+        }
+
+        const startIso = initWin?.frames?.[0]?.rfc460Timestamp || frames[0].rfc460Timestamp;
+        const startMs = Date.parse(startIso);
+        const lastFrame = frames[frames.length - 1];
+        const prevFrame = frames[0];
+        const endMs = Date.parse(lastFrame.rfc460Timestamp);
+        const durSec = Number.isFinite(startMs) && Number.isFinite(endMs)
+          ? Math.max(0, Math.round((endMs - startMs) / 1000))
+          : 0;
+        const clockText = `${String(Math.floor(durSec / 60)).padStart(2, '0')}:${String(
+          durSec % 60
+        ).padStart(2, '0')}`;
+
+        const gTeams: any[] = Array.isArray(activeRawGame.teams) ? activeRawGame.teams : [];
+        const blueId = String(
+          meta.blueTeamMetadata?.esportsTeamId ||
+            gTeams.find((x) => x.side === 'blue')?.id ||
+            ''
+        );
+        const redId = String(
+          meta.redTeamMetadata?.esportsTeamId ||
+            gTeams.find((x) => x.side === 'red')?.id ||
+            ''
+        );
+
+        const blueCode = teamCodeById.get(blueId) || base.teamA.code;
+        const redCode = teamCodeById.get(redId) || base.teamB.code;
+
+        const bTeam = lastFrame.blueTeam || {};
+        const rTeam = lastFrame.redTeam || {};
+        const prevB = prevFrame?.blueTeam || bTeam;
+        const prevR = prevFrame?.redTeam || rTeam;
+
+        const blueGold = Number(bTeam.totalGold || 0);
+        const redGold = Number(rTeam.totalGold || 0);
+        const blueKills = Number(bTeam.totalKills || 0);
+        const redKills = Number(rTeam.totalKills || 0);
+        const blueDragonsArr: string[] = Array.isArray(bTeam.dragons) ? bTeam.dragons : [];
+        const redDragonsArr: string[] = Array.isArray(rTeam.dragons) ? rTeam.dragons : [];
+
+        // Derive live ticker action from recent window delta
+        let lastAction = `第${gameNumber}局 · ${blueCode} 与 ${redCode} 峡谷实时对抗中`;
+        let activeCode: string | undefined;
+
+        const findKillerLabel = (metaParts: any[], currParts: any[], oldParts: any[]): string => {
+          const oldMap = new Map<number, number>();
+          for (const op of oldParts || []) {
+            oldMap.set(Number(op.participantId), Number(op.kills || 0));
+          }
+          for (const cp of currParts || []) {
+            const pid = Number(cp.participantId);
+            const diffK = Number(cp.kills || 0) - (oldMap.get(pid) ?? 0);
+            if (diffK > 0) {
+              const mp = (metaParts || []).find((m: any) => Number(m.participantId) === pid);
+              const pName = mp ? cleanSummonerName(mp.summonerName) : '';
+              const champ = mp?.championId ? resolveChampion(dd, String(mp.championId)).nameCn : '';
+              const label = pName ? `${pName}${champ ? `(${champ})` : ''}` : champ;
+              return diffK >= 2 ? `${label} 完成多杀收割！` : `${label} 完成击杀！`;
+            }
+          }
+          return '爆发团战完成击杀！';
+        };
+
+        if (Number(bTeam.barons || 0) > Number(prevB.barons || 0)) {
+          activeCode = blueCode;
+          lastAction = `${blueCode} 击败纳什男爵，开启大龙推进！`;
+        } else if (Number(rTeam.barons || 0) > Number(prevR.barons || 0)) {
+          activeCode = redCode;
+          lastAction = `${redCode} 击败纳什男爵，开启大龙推进！`;
+        } else if (blueDragonsArr.length > (Array.isArray(prevB.dragons) ? prevB.dragons.length : 0)) {
+          activeCode = blueCode;
+          const dType = blueDragonsArr[blueDragonsArr.length - 1];
+          lastAction = `${blueCode} 控下${DRAGON_NAME_CN[dType] || '元素亚龙'}`;
+        } else if (redDragonsArr.length > (Array.isArray(prevR.dragons) ? prevR.dragons.length : 0)) {
+          activeCode = redCode;
+          const dType = redDragonsArr[redDragonsArr.length - 1];
+          lastAction = `${redCode} 控下${DRAGON_NAME_CN[dType] || '元素亚龙'}`;
+        } else if (blueKills > Number(prevB.totalKills || 0)) {
+          activeCode = blueCode;
+          lastAction = `${blueCode} ${findKillerLabel(
+            meta.blueTeamMetadata?.participantMetadata,
+            bTeam.participants,
+            prevB.participants
+          )}`;
+        } else if (redKills > Number(prevR.totalKills || 0)) {
+          activeCode = redCode;
+          lastAction = `${redCode} ${findKillerLabel(
+            meta.redTeamMetadata?.participantMetadata,
+            rTeam.participants,
+            prevR.participants
+          )}`;
+        } else if (Number(bTeam.towers || 0) > Number(prevB.towers || 0)) {
+          activeCode = blueCode;
+          lastAction = `${blueCode} 摧毁敌方防御塔，扩大地图视野`;
+        } else if (Number(rTeam.towers || 0) > Number(prevR.towers || 0)) {
+          activeCode = redCode;
+          lastAction = `${redCode} 摧毁敌方防御塔，扩大地图视野`;
+        }
+
+        const scoringSide: 'teamA' | 'teamB' | undefined =
+          activeCode === base.teamA.code
+            ? 'teamA'
+            : activeCode === base.teamB.code
+            ? 'teamB'
+            : undefined;
+
+        const liveRift: LolLiveRiftOverview = {
+          gameNumber,
+          clockText,
+          blueTeamCode: blueCode,
+          redTeamCode: redCode,
+          blueKills,
+          redKills,
+          blueGold,
+          redGold,
+          goldDiff: blueGold - redGold,
+          blueTowers: Number(bTeam.towers || 0),
+          redTowers: Number(rTeam.towers || 0),
+          blueDragons: blueDragonsArr.length,
+          redDragons: redDragonsArr.length,
+          blueBarons: Number(bTeam.barons || 0),
+          redBarons: Number(rTeam.barons || 0),
+          blueDragonTypes: blueDragonsArr,
+          redDragonTypes: redDragonsArr,
+          lastAction,
+          scoringSide,
+        };
+
+        return {
+          winsA,
+          winsB,
+          statusText: `第${gameNumber}局 ${clockText}`,
+          liveRift,
+        };
+      },
+      { staleMs: 15_000, persist: false }
+    );
+
+    if (!liveExtra) return base;
+    return {
+      ...base,
+      statusText: liveExtra.statusText || base.statusText,
+      teamA: { ...base.teamA, gameWins: liveExtra.winsA },
+      teamB: { ...base.teamB, gameWins: liveExtra.winsB },
+      liveRift: liveExtra.liveRift,
+    };
+  } catch {
+    return base;
+  }
 }
 
 // ============================================================
@@ -369,12 +629,10 @@ function stepLolSim(base: LolMatchCardData): LolMatchCardData {
     const secGain = 8 + Math.floor(Math.random() * 9);
     st.clockSec += secGain;
 
-    // Passive ambient farm gold
     st.blueGold += Math.round(secGain * (28 + Math.random() * 8));
     st.redGold += Math.round(secGain * (28 + Math.random() * 8));
 
     if (st.clockSec > 41 * 60) {
-      // Reset smoothly to mid-game climax
       st.clockSec = 19 * 60 + 20;
       st.blueKills = 6;
       st.redKills = 6;
@@ -473,30 +731,35 @@ export async function getLolSchedule(
 
   let list: LolMatchCardData[] = [];
   if (region === 'lpl') {
-    list = await fetchLeagueEvents(LEAGUE_IDS.lpl, 'lol:sched:lpl');
+    list = await fetchLeagueEvents(LEAGUE_IDS.lpl, 'lol:sched:v2:lpl');
   } else if (region === 'lck') {
-    list = await fetchLeagueEvents(LEAGUE_IDS.lck, 'lol:sched:lck');
+    list = await fetchLeagueEvents(LEAGUE_IDS.lck, 'lol:sched:v2:lck');
   } else if (region === 'intl') {
     list = await fetchLeagueEvents(
-      `${LEAGUE_IDS.worlds},${LEAGUE_IDS.msi},${LEAGUE_IDS.firstStand},${LEAGUE_IDS.demacia}`,
-      'lol:sched:intl'
+      `${LEAGUE_IDS.worlds},${LEAGUE_IDS.msi},${LEAGUE_IDS.firstStand},${LEAGUE_IDS.demacia},${LEAGUE_IDS.kespa}`,
+      'lol:sched:v2:intl'
     );
   } else {
-    // 'all': combine latest highlights from LPL, LCK, and Worlds/International so user sees all focal battles
     const [lplList, lckList, intlList] = await Promise.all([
-      fetchLeagueEvents(LEAGUE_IDS.lpl, 'lol:sched:lpl'),
-      fetchLeagueEvents(LEAGUE_IDS.lck, 'lol:sched:lck'),
+      fetchLeagueEvents(LEAGUE_IDS.lpl, 'lol:sched:v2:lpl'),
+      fetchLeagueEvents(LEAGUE_IDS.lck, 'lol:sched:v2:lck'),
       fetchLeagueEvents(
-        `${LEAGUE_IDS.worlds},${LEAGUE_IDS.demacia}`,
-        'lol:sched:intl_core'
+        `${LEAGUE_IDS.worlds},${LEAGUE_IDS.msi},${LEAGUE_IDS.firstStand},${LEAGUE_IDS.demacia}`,
+        'lol:sched:v2:intl_core'
       ),
     ]);
 
+    const pickRelevant = (arr: LolMatchCardData[], cap: number) => {
+      const liveOrUpcoming = arr.filter((m) => m.state !== 'completed').slice(0, cap);
+      const recentCompleted = arr.filter((m) => m.state === 'completed').slice(-cap);
+      return [...liveOrUpcoming, ...recentCompleted];
+    };
+
     const seen = new Set<string>();
     const combined = [
-      ...lplList.slice(-14),
-      ...lckList.slice(-14),
-      ...intlList.slice(-16),
+      ...pickRelevant(lplList, 16),
+      ...pickRelevant(lckList, 16),
+      ...pickRelevant(intlList, 18),
     ];
     for (const item of combined) {
       if (!seen.has(item.id)) {
@@ -516,11 +779,10 @@ export async function getLolSchedule(
     return b.startTimeIso.localeCompare(a.startTimeIso);
   });
 
-  let finalMatches = sorted.slice(0, 36);
+  let finalMatches = sorted.slice(0, 48);
 
   if (simulate && finalMatches.length > 0) {
     if (region === 'all') {
-      // Showcase a balanced mix of LPL, LCK, and Worlds focal series in Live Simulation!
       const pickTop = (slug: string, n: number) =>
         sorted.filter((m) => m.leagueSlug === slug).slice(0, n);
       const featuredIds = new Set([
@@ -532,12 +794,28 @@ export async function getLolSchedule(
         .filter((m) => featuredIds.has(m.id))
         .map((m) => stepLolSim(m));
       const rest = finalMatches.filter((m) => !featuredIds.has(m.id));
-      finalMatches = [...featured, ...rest].slice(0, 36);
+      finalMatches = [...featured, ...rest].slice(0, 48);
     } else {
       const simTargetCount = Math.min(4, finalMatches.length);
       finalMatches = finalMatches.map((m, idx) =>
         idx < simTargetCount ? stepLolSim(m) : m
       );
+    }
+  } else if (!simulate) {
+    // Enrich real live ('inProgress') matches with live Rift telemetry (kills, gold, dragons, barons)!
+    const realLiveIndices = finalMatches
+      .map((m, idx) => (m.state === 'inProgress' ? idx : -1))
+      .filter((idx) => idx >= 0)
+      .slice(0, 6);
+
+    if (realLiveIndices.length > 0) {
+      const enriched = await Promise.all(
+        realLiveIndices.map((idx) => enrichRealLiveMatch(finalMatches[idx], dd))
+      );
+      finalMatches = [...finalMatches];
+      realLiveIndices.forEach((idx, i) => {
+        finalMatches[idx] = enriched[i];
+      });
     }
   }
 
@@ -568,7 +846,7 @@ async function fetchSingleGameScoreboard(
   const cacheTtl = gameNav.state === 'completed' ? 600_000 : 8_000;
 
   const { data } = await apiCache.getOrFetch(
-    `lol:game:scoreboard:${gameNav.gameId}`,
+    `lol:game:scoreboard:v2:${gameNav.gameId}`,
     cacheTtl,
     async () => {
       // 1. Fetch initial window to obtain gameMetadata + game start timestamp
@@ -581,20 +859,15 @@ async function fetchSingleGameScoreboard(
       const startIso: string = initWin.frames[0].rfc460Timestamp;
       const startMs = new Date(startIso).getTime();
 
-      // 2. Determine target timestamp: for completed games, +3 hours clamps to exact end-of-game frame!
+      // 2. Fetch end/latest window + details first so we know exact game duration!
       const targetIso =
         gameNav.state === 'completed'
           ? roundTo10SecIso(startMs + 3 * 3600 * 1000)
           : roundTo10SecIso(Date.now() - 30_000);
 
-      // Sample 4 intermediate timestamps in parallel to build a genuine Gold Lead curve!
-      const sampleMinutes = [6, 13, 20, 27];
-      const [endWin, endDet, ...midWins] = await Promise.all([
+      const [endWin, endDet] = await Promise.all([
         fetchLiveStats(`window/${gameNav.gameId}`, targetIso),
         fetchLiveStats(`details/${gameNav.gameId}`, targetIso),
-        ...sampleMinutes.map((m) =>
-          fetchLiveStats(`window/${gameNav.gameId}`, roundTo10SecIso(startMs + m * 60_000))
-        ),
       ]);
 
       const activeWin = endWin?.frames?.length ? endWin : initWin;
@@ -604,6 +877,24 @@ async function fetchSingleGameScoreboard(
       const durMin = Math.floor(durSec / 60);
       const durRem = durSec % 60;
       const durationText = `${String(durMin).padStart(2, '0')}:${String(durRem).padStart(2, '0')}`;
+
+      // 3. Dynamically sample up to 10 evenly spaced timestamps across the full duration (incl. 35m-50m late games!)
+      const sampleMinutes: number[] = [];
+      if (durMin >= 4) {
+        const stepMin = Math.max(3, Math.ceil((durMin - 1) / 10));
+        for (let m = stepMin; m <= durMin - 2; m += stepMin) {
+          sampleMinutes.push(m);
+        }
+      }
+
+      const midWins =
+        sampleMinutes.length > 0
+          ? await Promise.all(
+              sampleMinutes.map((m) =>
+                fetchLiveStats(`window/${gameNav.gameId}`, roundTo10SecIso(startMs + m * 60_000))
+              )
+            )
+          : [];
 
       const detFrame = endDet?.frames?.[endDet.frames.length - 1];
       const detByPid = new Map<number, any>();
@@ -627,19 +918,22 @@ async function fetchSingleGameScoreboard(
           const champ = resolveChampion(dd, String(mp.championId || ''));
           const role = (ROLE_ORDER.includes(mp.role) ? mp.role : 'mid') as LolRole;
           const rawSummoner = String(mp.summonerName || '');
-          const cleanName = rawSummoner.includes(' ')
-            ? rawSummoner.split(' ').slice(1).join(' ')
-            : rawSummoner;
+          const cleanName = cleanSummonerName(rawSummoner);
 
-          // Filter duplicate/consumable trinket overflow to max 6 core items + 1 trinket
           const rawItems: number[] = Array.isArray(dp.items) ? dp.items : [];
-          const validItems = rawItems
+          const validItems: LolPlayerItem[] = rawItems
             .filter((id) => id > 0)
             .slice(0, 7)
-            .map((id) => ({
-              id,
-              iconUrl: `https://ddragon.leagueoflegends.com/cdn/${dd.version}/img/item/${id}.png`,
-            }));
+            .map((id) => {
+              const itemMeta = dd.items[id];
+              return {
+                id,
+                iconUrl: `https://ddragon.leagueoflegends.com/cdn/${dd.version}/img/item/${id}.png`,
+                nameCn: itemMeta?.nameCn,
+                descCn: itemMeta?.descCn,
+                totalGold: itemMeta?.totalGold,
+              };
+            });
 
           return {
             participantId: pid,
@@ -684,23 +978,112 @@ async function fetchSingleGameScoreboard(
         gameWins: 0,
       };
 
-      // Build Gold Lead series from start -> mid samples -> end
-      const goldSeries: LolGoldDiffPoint[] = [{ minuteLabel: "00'", goldDiff: 0 }];
+      // Build dense Gold Lead curve + detect Baron & teamfight swing milestones!
+      interface RawFrameSample {
+        min: number;
+        blueGold: number;
+        redGold: number;
+        blueBarons: number;
+        redBarons: number;
+        blueDragons: number;
+        redDragons: number;
+      }
+
+      const rawSamples: RawFrameSample[] = [
+        {
+          min: 0,
+          blueGold: 2500,
+          redGold: 2500,
+          blueBarons: 0,
+          redBarons: 0,
+          blueDragons: 0,
+          redDragons: 0,
+        },
+      ];
+
+      const pushFrameIfValid = (frame: any, fallbackMin?: number) => {
+        if (!frame?.blueTeam || !frame?.redTeam) return;
+        const fMs = Date.parse(frame.rfc460Timestamp || '');
+        const fMin = Number.isFinite(fMs)
+          ? Math.max(0, Math.round((fMs - startMs) / 60_000))
+          : fallbackMin ?? 0;
+        if (fMin <= 0 || fMin >= durMin) return;
+        if (rawSamples.some((s) => Math.abs(s.min - fMin) < 2)) return;
+
+        rawSamples.push({
+          min: fMin,
+          blueGold: Number(frame.blueTeam.totalGold || 0),
+          redGold: Number(frame.redTeam.totalGold || 0),
+          blueBarons: Number(frame.blueTeam.barons || 0),
+          redBarons: Number(frame.redTeam.barons || 0),
+          blueDragons: Array.isArray(frame.blueTeam.dragons) ? frame.blueTeam.dragons.length : 0,
+          redDragons: Array.isArray(frame.redTeam.dragons) ? frame.redTeam.dragons.length : 0,
+        });
+      };
+
       sampleMinutes.forEach((m, idx) => {
-        if (m * 60 >= durSec - 60) return;
         const mw = midWins[idx];
-        const mf = mw?.frames?.[mw.frames.length - 1];
-        if (mf?.blueTeam && mf?.redTeam) {
-          const diff = Number(mf.blueTeam.totalGold || 0) - Number(mf.redTeam.totalGold || 0);
-          goldSeries.push({ minuteLabel: `${String(m).padStart(2, '0')}'`, goldDiff: diff });
+        const frames = mw?.frames;
+        if (Array.isArray(frames) && frames.length > 0) {
+          pushFrameIfValid(frames[0]);
+          pushFrameIfValid(frames[frames.length - 1], m);
         }
       });
 
+      if (Array.isArray(activeWin.frames) && activeWin.frames.length > 1) {
+        pushFrameIfValid(activeWin.frames[0]);
+      }
+
       const finalBlueGold = Number(lastFrame.blueTeam?.totalGold || 0);
       const finalRedGold = Number(lastFrame.redTeam?.totalGold || 0);
-      goldSeries.push({
-        minuteLabel: `${durMin}'`,
-        goldDiff: finalBlueGold - finalRedGold,
+      rawSamples.push({
+        min: Math.max(1, durMin),
+        blueGold: finalBlueGold,
+        redGold: finalRedGold,
+        blueBarons: Number(lastFrame.blueTeam?.barons || 0),
+        redBarons: Number(lastFrame.redTeam?.barons || 0),
+        blueDragons: Array.isArray(lastFrame.blueTeam?.dragons)
+          ? lastFrame.blueTeam.dragons.length
+          : 0,
+        redDragons: Array.isArray(lastFrame.redTeam?.dragons)
+          ? lastFrame.redTeam.dragons.length
+          : 0,
+      });
+
+      rawSamples.sort((a, b) => a.min - b.min);
+
+      const goldSeries: LolGoldDiffPoint[] = rawSamples.map((s, idx) => {
+        const diff = idx === 0 ? 0 : s.blueGold - s.redGold;
+        let eventNote: string | undefined;
+        let eventSide: 'blue' | 'red' | undefined;
+
+        if (idx > 0) {
+          const prev = rawSamples[idx - 1];
+          const prevDiff = idx - 1 === 0 ? 0 : prev.blueGold - prev.redGold;
+          const swing = diff - prevDiff;
+
+          if (s.blueBarons > prev.blueBarons) {
+            eventNote = `${blueSideInfo.code} 拿下大龙`;
+            eventSide = 'blue';
+          } else if (s.redBarons > prev.redBarons) {
+            eventNote = `${redSideInfo.code} 拿下大龙`;
+            eventSide = 'red';
+          } else if (Math.abs(swing) >= 2400 && idx < rawSamples.length - 1) {
+            eventSide = swing > 0 ? 'blue' : 'red';
+            const teamCode = swing > 0 ? blueSideInfo.code : redSideInfo.code;
+            eventNote = `${teamCode} 节奏爆发 +${(Math.abs(swing) / 1000).toFixed(1)}k`;
+          }
+        }
+
+        return {
+          minute: s.min,
+          minuteLabel: `${String(s.min).padStart(2, '0')}'`,
+          goldDiff: diff,
+          blueGold: s.blueGold,
+          redGold: s.redGold,
+          eventNote,
+          eventSide,
+        };
       });
 
       const summary: LolSingleGameSummary = {
@@ -708,7 +1091,9 @@ async function fetchSingleGameScoreboard(
         gameNumber: gameNav.number,
         state: gameNav.state,
         durationText,
-        patchVersion: meta.patchVersion ? String(meta.patchVersion).split('.').slice(0, 2).join('.') : undefined,
+        patchVersion: meta.patchVersion
+          ? String(meta.patchVersion).split('.').slice(0, 2).join('.')
+          : undefined,
         blueTeam: {
           id: blueSideInfo.id,
           code: blueSideInfo.code,
@@ -755,7 +1140,7 @@ async function fetchSingleGameScoreboard(
         if (gameNav.state === 'completed') {
           return { immutable: true, ttlMs: 86_400_000 };
         }
-        return { ttlMs: 8_000, staleMs: 30_000 };
+        return { ttlMs: 7_500, staleMs: 0, persist: false };
       },
     }
   );
@@ -771,7 +1156,7 @@ export async function getLolMatchDetail(
   const dd = await getDDragonDict();
 
   const { data: evData } = await apiCache.getOrFetch(
-    `lol:eventDetail:${matchId}`,
+    `lol:eventDetail:v2:${matchId}`,
     30_000,
     () => fetchLolGw('getEventDetails', { id: matchId }),
     {
@@ -785,7 +1170,7 @@ export async function getLolMatchDetail(
           return { immutable: true, ttlMs: 86_400_000 };
         }
         if (games.some((g) => g?.state === 'inProgress')) {
-          return { ttlMs: 12_000, staleMs: 60_000 };
+          return { ttlMs: 8_000, staleMs: 0, persist: false };
         }
         return { ttlMs: 180_000, staleMs: 900_000 };
       },
@@ -828,14 +1213,15 @@ export async function getLolMatchDetail(
     (g) => g.state === 'completed' || g.state === 'inProgress'
   );
 
-  // Build base match card
-  const allComplete = gamesNav.length > 0 && gamesNav.every((g) => g.state === 'completed' || g.state === 'unneeded');
+  const allComplete =
+    gamesNav.length > 0 &&
+    gamesNav.every((g) => g.state === 'completed' || g.state === 'unneeded');
   const anyLive = gamesNav.some((g) => g.state === 'inProgress');
   let baseCard: LolMatchCardData = {
     id: matchId,
-    startTimeIso: new Date().toISOString(),
-    beijingDate: '',
-    beijingTime: '',
+    startTimeIso: ev.startTime || new Date().toISOString(),
+    beijingDate: ev.startTime ? SHANGHAI_DATE_FMT.format(new Date(ev.startTime)) : '',
+    beijingTime: ev.startTime ? SHANGHAI_TIME_FMT.format(new Date(ev.startTime)) : '',
     state: anyLive ? 'inProgress' : allComplete ? 'completed' : 'unstarted',
     statusText: anyLive ? '进行中' : allComplete ? '已结束' : '未开始',
     leagueSlug: String(ev.league?.slug || 'lol'),
@@ -843,15 +1229,19 @@ export async function getLolMatchDetail(
     leagueLogo: toHttpsUrl(ev.league?.image),
     blockName: String(ev.tournament?.name || ''),
     bestOf: Number(ev.match.strategy?.count || gamesNav.length || 3),
-    teamA: rawTeams[0] ? teamMetaMap.get(String(rawTeams[0].id))! : { id: 'a', code: 'TBD', name: 'TBD', logo: '', gameWins: 0 },
-    teamB: rawTeams[1] ? teamMetaMap.get(String(rawTeams[1].id))! : { id: 'b', code: 'TBD', name: 'TBD', logo: '', gameWins: 0 },
+    teamA: rawTeams[0]
+      ? teamMetaMap.get(String(rawTeams[0].id))!
+      : { id: 'a', code: 'TBD', name: 'TBD', logo: '', gameWins: 0 },
+    teamB: rawTeams[1]
+      ? teamMetaMap.get(String(rawTeams[1].id))!
+      : { id: 'b', code: 'TBD', name: 'TBD', logo: '', gameWins: 0 },
   };
 
   if (simulate && lolSimStore.has(matchId)) {
     baseCard = stepLolSim(baseCard);
   }
 
-  let targetGame =
+  const targetGame =
     (requestedGameNum ? gamesNav.find((g) => g.number === requestedGameNum) : undefined) ||
     (simulate && baseCard.liveRift
       ? playableGames.find((g) => g.number === baseCard.liveRift!.gameNumber)
@@ -864,11 +1254,17 @@ export async function getLolMatchDetail(
     ? await fetchSingleGameScoreboard(targetGame, teamMetaMap, dd)
     : null;
 
-  // Overlay live Rift simulation values onto the active game when simulating!
-  if (simulate && activeGame && baseCard.liveRift && activeGame.gameNumber === baseCard.liveRift.gameNumber) {
+  if (
+    simulate &&
+    activeGame &&
+    baseCard.liveRift &&
+    activeGame.gameNumber === baseCard.liveRift.gameNumber
+  ) {
     const lr = baseCard.liveRift;
-    const goldRatioB = activeGame.blueTeam.totalGold > 0 ? lr.blueGold / activeGame.blueTeam.totalGold : 1;
-    const goldRatioR = activeGame.redTeam.totalGold > 0 ? lr.redGold / activeGame.redTeam.totalGold : 1;
+    const goldRatioB =
+      activeGame.blueTeam.totalGold > 0 ? lr.blueGold / activeGame.blueTeam.totalGold : 1;
+    const goldRatioR =
+      activeGame.redTeam.totalGold > 0 ? lr.redGold / activeGame.redTeam.totalGold : 1;
 
     activeGame = {
       ...activeGame,
@@ -906,23 +1302,221 @@ export async function getLolMatchDetail(
   return {
     match: baseCard,
     gamesNav,
-    activeGameNumber: targetGame?.number || 1,
+    activeGameNumber: requestedGameNum || targetGame?.number || 1,
     activeGame,
     fetchedAt: new Date().toISOString(),
   };
 }
 
 // ============================================================
-// LPL & LCK Official Standings
+// LPL, LCK & Worlds Official Standings + Knockout Bracket Stages
 // ============================================================
+function mapBracketTeam(t: any): LolBracketTeam {
+  const code = String(t?.code || 'TBD');
+  const rawOutcome = t?.result?.outcome;
+  return {
+    id: String(t?.id || code),
+    code,
+    name: String(t?.name || code || '待定'),
+    logo: toHttpsUrl(t?.image),
+    gameWins: Number(t?.result?.gameWins ?? 0),
+    outcome: rawOutcome === 'win' ? 'win' : rawOutcome === 'loss' ? 'loss' : null,
+  };
+}
+
+function buildBracketRounds(rawMatches: any[], stageName: string): LolBracketRound[] {
+  const valid: LolBracketMatch[] = [];
+  for (const m of rawMatches) {
+    if (!m?.id) continue;
+    const teams: any[] = Array.isArray(m.teams) ? m.teams : [];
+    const teamA = mapBracketTeam(teams[0]);
+    const teamB = mapBracketTeam(teams[1]);
+    const rawState = String(m.state || 'unstarted');
+    const state: LolMatchState =
+      rawState === 'inProgress'
+        ? 'inProgress'
+        : rawState === 'completed'
+        ? 'completed'
+        : 'unstarted';
+    const maxWins = Math.max(teamA.gameWins, teamB.gameWins);
+    const inferredBo = maxWins >= 3 ? 5 : maxWins === 2 ? 3 : 5;
+
+    valid.push({
+      id: String(m.id),
+      state,
+      bestOf: Number(m.strategy?.count || inferredBo),
+      previousMatchIds: Array.isArray(m.previousMatchIds)
+        ? m.previousMatchIds.map(String)
+        : [],
+      teamA,
+      teamB,
+    });
+  }
+
+  if (valid.length === 0) return [];
+
+  // Infer round depth via previousMatchIds OR team progression order (handles Riot brackets where previousMatchIds is empty!)
+  const byId = new Map<string, LolBracketMatch>();
+  for (const m of valid) byId.set(m.id, m);
+
+  const hasExplicitLinks = valid.some((m) => m.previousMatchIds.length > 0);
+  const buckets = new Map<number, LolBracketMatch[]>();
+
+  if (hasExplicitLinks) {
+    const memoDepth = new Map<string, number>();
+    const visiting = new Set<string>();
+    const getDepth = (id: string): number => {
+      if (memoDepth.has(id)) return memoDepth.get(id)!;
+      if (visiting.has(id)) return 0;
+      visiting.add(id);
+      const node = byId.get(id);
+      let d = 0;
+      if (node) {
+        for (const pid of node.previousMatchIds) {
+          if (byId.has(pid)) {
+            d = Math.max(d, 1 + getDepth(pid));
+          }
+        }
+      }
+      visiting.delete(id);
+      memoDepth.set(id, d);
+      return d;
+    };
+
+    for (const m of valid) {
+      const d = getDepth(m.id);
+      const arr = buckets.get(d) || [];
+      arr.push(m);
+      buckets.set(d, arr);
+    }
+  } else {
+    // Track each real team's latest round appearance in Riot's chronological match array
+    const lastRoundByTeam = new Map<string, number>();
+    let maxAssigned = 0;
+    valid.forEach((m, idx) => {
+      const codeA = m.teamA.code.toUpperCase();
+      const codeB = m.teamB.code.toUpperCase();
+      const prevA = codeA !== 'TBD' ? lastRoundByTeam.get(codeA) : undefined;
+      const prevB = codeB !== 'TBD' ? lastRoundByTeam.get(codeB) : undefined;
+
+      let d = 0;
+      if (prevA !== undefined || prevB !== undefined) {
+        d = 1 + Math.max(prevA ?? -1, prevB ?? -1);
+      } else if (codeA === 'TBD' && codeB === 'TBD' && idx > 0) {
+        // Unstarted future bracket slot at tail of single-elim (e.g. 7-match 4->2->1)
+        if (valid.length === 7) d = idx < 4 ? 0 : idx < 6 ? 1 : 2;
+        else if (valid.length === 3) d = idx < 2 ? 0 : 1;
+        else d = maxAssigned;
+      }
+
+      if (codeA !== 'TBD') lastRoundByTeam.set(codeA, d);
+      if (codeB !== 'TBD') lastRoundByTeam.set(codeB, d);
+      maxAssigned = Math.max(maxAssigned, d);
+
+      const arr = buckets.get(d) || [];
+      arr.push(m);
+      buckets.set(d, arr);
+    });
+  }
+
+  const sortedDepths = Array.from(buckets.keys()).sort((a, b) => a - b);
+
+  // Clean human-readable round titles
+  const totalRounds = sortedDepths.length;
+  const isSwiss = /瑞士|swiss/i.test(stageName);
+  const resolveRoundTitle = (idx: number, count: number): string => {
+    if (totalRounds === 1) return stageName;
+    if (isSwiss) return `瑞士轮 第 ${idx + 1} 轮`;
+    if (idx === totalRounds - 1 && count === 1) return '总决赛';
+    if (idx === totalRounds - 2 && count === 2 && totalRounds === 3) return '半决赛';
+    if (idx === totalRounds - 2 && count === 1 && totalRounds >= 4) return '败者组决赛';
+    if (idx === 0 && count === 4 && totalRounds === 3) return '四分之一决赛';
+    return `第 ${idx + 1} 轮`;
+  };
+
+  return sortedDepths.map((d, idx) => {
+    const matches = buckets.get(d)!;
+    return {
+      roundIndex: idx,
+      title: resolveRoundTitle(idx, matches.length),
+      matches,
+    };
+  });
+}
+
+function extractStandingsAndBrackets(stObj: any): {
+  groups: LolStandingGroup[];
+  bracketStages: LolBracketStage[];
+} {
+  const groups: LolStandingGroup[] = [];
+  const bracketStages: LolBracketStage[] = [];
+
+  for (const stage of stObj?.stages || []) {
+    const stageName = String(stage?.name || '赛段');
+    const stageSlug = String(stage?.slug || '');
+    const stageBracketMatches: any[] = [];
+
+    for (const sec of stage?.sections || []) {
+      const rankings: any[] = Array.isArray(sec?.rankings) ? sec.rankings : [];
+      const matches: any[] = Array.isArray(sec?.matches) ? sec.matches : [];
+
+      if (rankings.length > 0) {
+        const rows: LolStandingGroup['rows'] = [];
+        for (const r of rankings) {
+          const ordinal = Number(r.ordinal || rows.length + 1);
+          for (const t of r.teams || []) {
+            const wins = Number(t.record?.wins ?? 0);
+            const losses = Number(t.record?.losses ?? 0);
+            const total = wins + losses;
+            const pct = total > 0 ? `${Math.round((wins / total) * 100)}%` : '0%';
+            rows.push({
+              ordinal,
+              team: {
+                id: String(t.id || t.code),
+                code: String(t.code || ''),
+                name: String(t.name || t.code || ''),
+                logo: toHttpsUrl(t.image),
+              },
+              wins,
+              losses,
+              winPct: pct,
+            });
+          }
+        }
+        if (rows.length > 0) {
+          groups.push({
+            stageName,
+            groupName: String(sec.name || stageName || '积分榜'),
+            rows,
+          });
+        }
+      } else if (matches.length > 0) {
+        stageBracketMatches.push(...matches);
+      }
+    }
+
+    if (stageBracketMatches.length > 0 && stageBracketMatches.length <= 40) {
+      const rounds = buildBracketRounds(stageBracketMatches, stageName);
+      if (rounds.length > 0) {
+        bracketStages.push({
+          stageName,
+          stageSlug,
+          rounds,
+        });
+      }
+    }
+  }
+
+  return { groups, bracketStages };
+}
+
 export async function getLolStandings(): Promise<LolStandingsResponse> {
   const { data } = await apiCache.getOrFetch(
-    'lol:standings:lpl_lck',
+    'lol:standings:v3:all',
     300_000,
     async () => {
-      // Discover latest tournament IDs for LPL & LCK dynamically (with verified fallbacks)
       const trnJson = await fetchLolGw('getTournamentsForLeague', {
-        leagueId: `${LEAGUE_IDS.lpl},${LEAGUE_IDS.lck}`,
+        leagueId: `${LEAGUE_IDS.lpl},${LEAGUE_IDS.lck},${LEAGUE_IDS.worlds}`,
       });
       const leagues: any[] = trnJson?.data?.leagues || [];
 
@@ -931,10 +1525,9 @@ export async function getLolStandings(): Promise<LolStandingsResponse> {
           const list: any[] = Array.isArray(lg.tournaments) ? lg.tournaments : [];
           const matching = list
             .filter((t) => String(t.slug || '').startsWith(slugPrefix))
-            .sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')));
+            .sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || '')));
           if (matching.length > 0) {
-            const latest = matching[matching.length - 1];
-            return { id: String(latest.id), slug: String(latest.slug || '') };
+            return { id: String(matching[0].id), slug: String(matching[0].slug || '') };
           }
         }
         return { id: fallbackId, slug: slugPrefix };
@@ -942,82 +1535,90 @@ export async function getLolStandings(): Promise<LolStandingsResponse> {
 
       const lplTrn = pickLatestTournament('115616254668930796', 'lpl');
       const lckTrn = pickLatestTournament('115548147890329817', 'lck');
+      const worldsTrn = pickLatestTournament('115660540725177488', 'worlds');
 
       const stJson = await fetchLolGw('getStandings', {
-        tournamentId: `${lplTrn.id},${lckTrn.id}`,
+        tournamentId: `${lplTrn.id},${lckTrn.id},${worldsTrn.id}`,
       });
       const standingsArr: any[] = stJson?.data?.standings || [];
 
-      const extractGroups = (stObj: any): LolStandingGroup[] => {
-        const groups: LolStandingGroup[] = [];
-        for (const stage of stObj?.stages || []) {
-          for (const sec of stage?.sections || []) {
-            const rankings: any[] = Array.isArray(sec?.rankings) ? sec.rankings : [];
-            if (rankings.length === 0) continue;
-
-            const rows: LolStandingGroup['rows'] = [];
-            for (const r of rankings) {
-              const ordinal = Number(r.ordinal || rows.length + 1);
-              for (const t of r.teams || []) {
-                const wins = Number(t.record?.wins ?? 0);
-                const losses = Number(t.record?.losses ?? 0);
-                const total = wins + losses;
-                const pct = total > 0 ? `${Math.round((wins / total) * 100)}%` : '0%';
-                rows.push({
-                  ordinal,
-                  team: {
-                    id: String(t.id || t.code),
-                    code: String(t.code || ''),
-                    name: String(t.name || t.code || ''),
-                    logo: toHttpsUrl(t.image),
-                  },
-                  wins,
-                  losses,
-                  winPct: pct,
-                });
-              }
-            }
-
-            if (rows.length > 0) {
-              groups.push({
-                stageName: String(stage.name || '常规赛'),
-                groupName: String(sec.name || stage.name || '积分榜'),
-                rows,
-              });
-            }
-          }
-        }
-        return groups;
+      let lplBlock: LolLeagueStandingsBlock = {
+        splitTitle: lplTrn.slug.replace(/_/g, ' ').toUpperCase(),
+        groups: [],
+        bracketStages: [],
+      };
+      let lckBlock: LolLeagueStandingsBlock = {
+        splitTitle: lckTrn.slug.replace(/_/g, ' ').toUpperCase(),
+        groups: [],
+        bracketStages: [],
+      };
+      let worldsBlock: LolLeagueStandingsBlock = {
+        splitTitle: worldsTrn.slug.replace(/_/g, ' ').toUpperCase(),
+        groups: [],
+        bracketStages: [],
       };
 
-      // Identify which standing belongs to LPL vs LCK by checking known team codes (BLG/TES vs GEN/T1)
-      let lplGroups: LolStandingGroup[] = [];
-      let lckGroups: LolStandingGroup[] = [];
-
       for (const stObj of standingsArr) {
-        const groups = extractGroups(stObj);
-        const codes = new Set(
-          groups.flatMap((g) => g.rows.map((r) => r.team.code.toUpperCase()))
+        const parsed = extractStandingsAndBrackets(stObj);
+        const stageSlugs = new Set(
+          (stObj?.stages || []).map((s: any) => String(s?.slug || ''))
         );
-        if (codes.has('GEN') || codes.has('T1') || codes.has('HLE') || codes.has('DK')) {
-          lckGroups = groups;
-        } else if (codes.has('BLG') || codes.has('TES') || codes.has('IG') || codes.has('JDG')) {
-          // Put 登峰组 (Ascend Group) before 涅槃组 (Nirvana Group)
-          lplGroups = groups.sort((a, b) =>
+        const groupCodes = new Set(
+          parsed.groups.flatMap((g) => g.rows.map((r) => r.team.code.toUpperCase()))
+        );
+        const bracketCodes = new Set(
+          parsed.bracketStages.flatMap((b) =>
+            b.rounds.flatMap((r) =>
+              r.matches.flatMap((m) => [m.teamA.code.toUpperCase(), m.teamB.code.toUpperCase()])
+            )
+          )
+        );
+
+        if (stageSlugs.has('swiss') || stageSlugs.has('knockouts')) {
+          // Put Knockout stage first so Quarterfinals -> Semis -> Grand Final shows immediately!
+          const orderedBrackets = [...parsed.bracketStages].sort((a, b) =>
+            a.stageSlug === 'knockouts' ? -1 : b.stageSlug === 'knockouts' ? 1 : 0
+          );
+          worldsBlock = {
+            ...worldsBlock,
+            groups: parsed.groups,
+            bracketStages: orderedBrackets,
+          };
+        } else if (
+          groupCodes.has('BLG') ||
+          groupCodes.has('TES') ||
+          bracketCodes.has('BLG') ||
+          bracketCodes.has('TES')
+        ) {
+          const orderedGroups = [...parsed.groups].sort((a, b) =>
             a.groupName.includes('登峰') ? -1 : b.groupName.includes('登峰') ? 1 : 0
           );
+          const orderedBrackets = [...parsed.bracketStages].sort((a, b) =>
+            a.stageSlug === 'playoffs' ? -1 : b.stageSlug === 'playoffs' ? 1 : 0
+          );
+          lplBlock = {
+            ...lplBlock,
+            groups: orderedGroups,
+            bracketStages: orderedBrackets,
+          };
+        } else if (
+          groupCodes.has('GEN') ||
+          groupCodes.has('T1') ||
+          bracketCodes.has('GEN') ||
+          bracketCodes.has('T1')
+        ) {
+          lckBlock = {
+            ...lckBlock,
+            groups: parsed.groups,
+            bracketStages: parsed.bracketStages,
+          };
         }
       }
 
       return {
-        lpl: {
-          splitTitle: lplTrn.slug.replace(/_/g, ' ').toUpperCase(),
-          groups: lplGroups,
-        },
-        lck: {
-          splitTitle: lckTrn.slug.replace(/_/g, ' ').toUpperCase(),
-          groups: lckGroups,
-        },
+        lpl: lplBlock,
+        lck: lckBlock,
+        worlds: worldsBlock,
         fetchedAt: new Date().toISOString(),
       };
     },

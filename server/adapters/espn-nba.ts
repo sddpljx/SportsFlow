@@ -1,4 +1,5 @@
 import type {
+  BoxscorePeriodKey,
   ExcitementTier,
   GameDetailResponse,
   GameExcitement,
@@ -9,14 +10,22 @@ import type {
   LeadFlowPoint,
   NbaHighlightKind,
   NbaInjuryItem,
+  NbaLeaderCategoryKey,
+  NbaLeadersResponse,
+  NbaLeagueLeaderCategory,
+  NbaLeagueLeaderRow,
   NbaPlayItem,
   NbaRecentGameItem,
   NbaSeasonLeaderItem,
   NbaSeasonSeriesGame,
   NbaSeasonSeriesSummary,
   NbaShotPoint,
+  NbaTeamHubResponse,
   NbaTeamPreviewProfile,
+  NbaTeamRosterMember,
+  NbaTeamScheduleItem,
   NormalizedGame,
+  PeriodBoxscoreGroup,
   PlayerGameLogItem,
   PlayerGameLogResponse,
   PlayerStatLine,
@@ -35,8 +44,10 @@ import { apiCache } from '../cache';
 import {
   resolvePlayerCn,
   resolveTeamMeta,
+  toEspnTeamSlug,
   translateInjuryReasonCn,
   translateInjuryStatusCn,
+  translateTournamentHeadlineCn,
 } from '../nba-dict';
 
 const ESPN_SCOREBOARD_URL =
@@ -47,6 +58,12 @@ const ESPN_STANDINGS_URL =
   'https://site.api.espn.com/apis/v2/sports/basketball/nba/standings';
 const ESPN_ATHLETE_GAMELOG_URL =
   'https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes';
+const ESPN_LEADERS_V3_URL =
+  'https://site.web.api.espn.com/apis/site/v3/sports/basketball/nba/leaders';
+const ESPN_TEAMS_URL =
+  'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams';
+const ESPN_INJURIES_URL =
+  'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries';
 
 const SHANGHAI_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Shanghai',
@@ -301,6 +318,10 @@ function parseLiveSituation(
     else if (pts === 3) lastHighlight = 'three';
   } else if (scoreVal === 1 || (/free throw/i.test(combined) && /makes/i.test(rawText))) {
     lastAction = `${prefix}罚球稳稳命中 +1`;
+  } else if (/\bblocks\b/i.test(rawText)) {
+    const blkMatch = rawText.match(/^(.+?)\s+blocks\b/i);
+    const blockerCn = blkMatch ? resolvePlayerCn(blkMatch[1].trim(), '') : actorCn;
+    lastAction = blockerCn ? `${blockerCn} 送出精彩封盖` : `${prefix}送出精彩封盖`;
   } else if (/misses|missed/i.test(rawText)) {
     if (/free throw/i.test(combined)) {
       lastAction = `${prefix}罚球不中`;
@@ -313,10 +334,39 @@ function parseLiveSituation(
     lastAction = `${prefix}${/offensive/i.test(combined) ? '拼下前场篮板' : '保护防守篮板'}`;
   } else if (/timeout/i.test(combined)) {
     lastAction = `${teamObj?.nameCn || '官方'} 请求暂停`;
-  } else if (/turnover|bad pass|traveling|lost ball/i.test(combined)) {
-    lastAction = /steal/i.test(combined) ? `${prefix}球权转换 · 抢断反击` : `${prefix}出现失误`;
+  } else if (/end\s*(of)?\s*(game|4th quarter)/i.test(combined) && period >= 4 && remSec === 0) {
+    lastAction = period > 4 ? '加时赛结束' : '第 4 节比赛结束';
+  } else if (/end\s*(of)?\s*(period|quarter|half)/i.test(combined)) {
+    const pLabel =
+      period === 2
+        ? '上半场'
+        : period <= 4
+        ? `第 ${period} 节`
+        : `加时赛 OT${period - 4}`;
+    lastAction = `${pLabel}比赛结束`;
+  } else if (/start\s*(of)?\s*(period|quarter|half)/i.test(combined)) {
+    const pLabel = period <= 4 ? `第 ${period} 节` : `加时赛 OT${period - 4}`;
+    lastAction = `${pLabel}比赛开始`;
+  } else if (/jump\s*ball/i.test(combined)) {
+    lastAction = period === 1 && remSec >= 715 ? '中圈跳球 · 比赛正式开打' : '双方争球回合';
+  } else if (/substitution|enters the game/i.test(combined)) {
+    lastAction = `${teamObj ? `${teamObj.nameCn} ` : ''}阵容轮换调整`;
+  } else if (
+    /turnover|bad pass|traveling|lost ball|shot clock|out of bounds|backcourt|double dribble|goaltending/i.test(
+      combined
+    )
+  ) {
+    if (/steal/i.test(combined)) {
+      lastAction = `${prefix}球权转换 · 抢断反击`;
+    } else if (/shot clock/i.test(combined)) {
+      lastAction = `${teamObj ? `${teamObj.nameCn} ` : ''}24秒进攻违例`;
+    } else {
+      lastAction = `${prefix}出现失误`;
+    }
   } else if (/foul/i.test(combined)) {
     lastAction = `${prefix}犯规`;
+  } else if (/violation|kicked ball|delay of game/i.test(combined)) {
+    lastAction = `${teamObj ? `${teamObj.nameCn} ` : ''}场上违例`;
   } else {
     lastAction = `${teamObj ? `${teamObj.nameCn} · ` : ''}场上攻防转换`;
   }
@@ -535,6 +585,8 @@ function normalizeEvent(ev: any): NormalizedGame | null {
 
   const liveExtra = parseLiveSituation(comp, state, period, displayClock, away, home);
   const excitement = computeScoreboardExcitement(state, period, away, home);
+  const rawHeadline = Array.isArray(comp.notes) ? comp.notes[0]?.headline : undefined;
+  const tournamentNote = translateTournamentHeadlineCn(rawHeadline);
 
   return {
     id: String(ev.id),
@@ -554,22 +606,27 @@ function normalizeEvent(ev: any): NormalizedGame | null {
     away,
     home,
     venue: comp.venue?.fullName,
+    tournamentNote,
     ...liveExtra,
     excitement,
   };
 }
 
-async function fetchDayEventsRaw(compactUsDate: string): Promise<any[]> {
+async function fetchDayEventsRaw(
+  compactUsDate: string,
+  allowStale = true
+): Promise<any[]> {
   const safeCutoffUs = toCompactDate(shiftDate(getTodayBeijingDate(), -2));
   const { data } = await apiCache.getOrFetch(
     `espn:scoreboard:raw:${compactUsDate}`,
-    12_000,
+    8_000,
     async () => {
       const json = await fetchJson(`${ESPN_SCOREBOARD_URL}?dates=${compactUsDate}`);
       return Array.isArray(json?.events) ? json.events : [];
     },
     {
       staleMs: 120_000,
+      allowStale,
       resolvePolicy: (events) => {
         const states: string[] = events.map((e: any) =>
           String(
@@ -577,7 +634,7 @@ async function fetchDayEventsRaw(compactUsDate: string): Promise<any[]> {
           )
         );
         if (states.includes('in')) {
-          return { ttlMs: 10_000, staleMs: 45_000 };
+          return { ttlMs: 5_000, staleMs: 20_000, persist: false };
         }
         const allPost = events.length > 0 && states.every((s) => s === 'post');
         if (compactUsDate <= safeCutoffUs && (allPost || events.length === 0)) {
@@ -791,23 +848,25 @@ function stepSimForGame(base: NormalizedGame): NormalizedGame {
 
 export async function getScoreboardByBeijingDate(
   beijingDate: string,
-  simulate = false
+  simulate = false,
+  opts?: { allowStale?: boolean }
 ): Promise<ScoreboardResponse> {
   const usPrevDay = toCompactDate(shiftDate(beijingDate, -1));
   const usSameDay = toCompactDate(beijingDate);
+  const allowStale = opts?.allowStale ?? true;
 
-  const cacheKey = `nba:scoreboard:bj:v4:${beijingDate}`;
+  const cacheKey = `nba:scoreboard:bj:v6:${beijingDate}`;
   const {
     data: baseGames,
     fromCache,
     immutable,
   } = await apiCache.getOrFetch(
     cacheKey,
-    12_000,
+    8_000,
     async () => {
       const [prevEvents, sameEvents] = await Promise.all([
-        fetchDayEventsRaw(usPrevDay),
-        fetchDayEventsRaw(usSameDay),
+        fetchDayEventsRaw(usPrevDay, allowStale),
+        fetchDayEventsRaw(usSameDay, allowStale),
       ]);
 
       const seen = new Set<string>();
@@ -836,10 +895,12 @@ export async function getScoreboardByBeijingDate(
     },
     {
       staleMs: 60_000,
+      allowStale,
       resolvePolicy: (games) => {
         const todayBj = getTodayBeijingDate();
         if (games.some((g) => g.state === 'in')) {
-          return { ttlMs: 10_000, staleMs: 45_000 };
+          // Avoid double-SWR layering over espn:scoreboard:raw during live play
+          return { ttlMs: 1_500, staleMs: 0, persist: false };
         }
         if (beijingDate < todayBj && (games.length === 0 || games.every((g) => g.state === 'post'))) {
           return { immutable: true, ttlMs: 86_400_000 };
@@ -889,7 +950,8 @@ export async function getScoreboardByBeijingDate(
 }
 
 export async function getUpcomingScoreboard(
-  simulate = false
+  simulate = false,
+  opts?: { allowStale?: boolean }
 ): Promise<UpcomingScoreboardResponse> {
   const todayBj = getTodayBeijingDate();
 
@@ -905,7 +967,7 @@ export async function getUpcomingScoreboard(
   ];
 
   const boards = await Promise.all(
-    initialDates.map((d) => getScoreboardByBeijingDate(d, false))
+    initialDates.map((d) => getScoreboardByBeijingDate(d, false, opts))
   );
 
   // Locate most recent date that has completed games (for 1-click replay discovery!)
@@ -952,7 +1014,7 @@ export async function getUpcomingScoreboard(
   if (liveGames.length + upcomingGames.length < 6) {
     const extraDates = [5, 6, 7, 8].map((off) => shiftDate(todayBj, off));
     const extraBoards = await Promise.all(
-      extraDates.map((d) => getScoreboardByBeijingDate(d, false))
+      extraDates.map((d) => getScoreboardByBeijingDate(d, false, opts))
     );
     for (const b of extraBoards) {
       for (const g of b.games) {
@@ -2243,13 +2305,326 @@ function parseGamePreview(
   };
 }
 
+type PeriodSplitKey = Exclude<BoxscorePeriodKey, 'all'>;
+
+interface PlayerAccum {
+  pts: number;
+  reb: number;
+  oreb: number;
+  dreb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  to: number;
+  pf: number;
+  fgM: number;
+  fgA: number;
+  fg3M: number;
+  fg3A: number;
+  ftM: number;
+  ftA: number;
+  touched: boolean;
+}
+
+function computePeriodBoxscoreSplits(
+  rawPlays: any[],
+  awayPlayers: PlayerStatLine[],
+  homePlayers: PlayerStatLine[]
+): Partial<Record<PeriodSplitKey, PeriodBoxscoreGroup>> {
+  if (!Array.isArray(rawPlays) || rawPlays.length === 0) return {};
+
+  const allRoster = [...awayPlayers, ...homePlayers].filter((p) => !p.didNotPlay);
+  if (allRoster.length === 0) return {};
+
+  const idByLowerName = new Map<string, string>();
+  const validIds = new Set<string>();
+  for (const p of allRoster) {
+    validIds.add(p.id);
+    if (p.name) idByLowerName.set(p.name.toLowerCase(), p.id);
+    if (p.shortName) idByLowerName.set(p.shortName.toLowerCase(), p.id);
+  }
+
+  const buckets = new Map<PeriodSplitKey, Map<string, PlayerAccum>>();
+  const getAccum = (key: PeriodSplitKey, pid: string): PlayerAccum | null => {
+    if (!pid || !validIds.has(pid)) return null;
+    let bMap = buckets.get(key);
+    if (!bMap) {
+      bMap = new Map();
+      buckets.set(key, bMap);
+    }
+    let acc = bMap.get(pid);
+    if (!acc) {
+      acc = {
+        pts: 0,
+        reb: 0,
+        oreb: 0,
+        dreb: 0,
+        ast: 0,
+        stl: 0,
+        blk: 0,
+        to: 0,
+        pf: 0,
+        fgM: 0,
+        fgA: 0,
+        fg3M: 0,
+        fg3A: 0,
+        ftM: 0,
+        ftA: 0,
+        touched: false,
+      };
+      bMap.set(pid, acc);
+    }
+    acc.touched = true;
+    return acc;
+  };
+
+  let prevAway = 0;
+  let prevHome = 0;
+
+  for (const p of rawPlays) {
+    if (!p) continue;
+    const period = Number(p?.period?.number || 1);
+    const clock = String(p?.clock?.displayValue || '0:00');
+    const remSec = clockToRemSec(clock, period);
+    const marginBefore = Math.abs(prevHome - prevAway);
+
+    const aScore = Number(p?.awayScore);
+    const hScore = Number(p?.homeScore);
+    if (Number.isFinite(aScore) && Number.isFinite(hScore)) {
+      prevAway = aScore;
+      prevHome = hScore;
+    }
+
+    const pKey: PeriodSplitKey =
+      period === 1
+        ? 'q1'
+        : period === 2
+        ? 'q2'
+        : period === 3
+        ? 'q3'
+        : period === 4
+        ? 'q4'
+        : 'ot';
+    const isClutch = period >= 4 && remSec <= 300 && marginBefore <= 5;
+    const targetKeys: PeriodSplitKey[] = isClutch ? [pKey, 'clutch'] : [pKey];
+
+    const typeText = String(p?.type?.text || '').trim();
+    const playText = String(p?.text || '').trim();
+    const combined = `${typeText} ${playText}`;
+    if (!playText && !typeText) continue;
+
+    const p0Id = String(p?.participants?.[0]?.athlete?.id || '');
+    const p1Id = String(p?.participants?.[1]?.athlete?.id || '');
+    const made = Boolean(p.scoringPlay);
+    const isFreeThrow =
+      /free throw/i.test(combined) ||
+      Number(p?.pointsAttempted) === 1 ||
+      Number(p?.scoreValue) === 1;
+
+    const applyToTargets = (fn: (k: PeriodSplitKey) => void) => {
+      for (const k of targetKeys) fn(k);
+    };
+
+    const blockMatch = playText.match(
+      /^(.+?)\s+blocks\s+(.+?)\s*(?:'s|’s|\s+two|\s+three|\s+driving|\s+running|\s+jump|\s+layup|\s+dunk)/i
+    );
+
+    if (blockMatch && !made) {
+      const blockerId =
+        idByLowerName.get(blockMatch[1].trim().toLowerCase()) || p0Id;
+      const shooterId =
+        idByLowerName.get(blockMatch[2].trim().toLowerCase()) || p1Id;
+      const is3 =
+        Number(p?.pointsAttempted) === 3 || /three point|3-pt|3pt/i.test(combined);
+      applyToTargets((k) => {
+        const bAcc = getAccum(k, blockerId);
+        if (bAcc) bAcc.blk += 1;
+        const sAcc = getAccum(k, shooterId);
+        if (sAcc) {
+          sAcc.fgA += 1;
+          if (is3) sAcc.fg3A += 1;
+        }
+      });
+    } else if (p.shootingPlay && !isFreeThrow) {
+      const is3 =
+        Number(p?.scoreValue) === 3 ||
+        Number(p?.pointsAttempted) === 3 ||
+        /three point|3-pt|3pt/i.test(combined);
+      const pts = is3 ? 3 : 2;
+      let astId = '';
+      if (made && /assists?/i.test(playText)) {
+        if (p1Id && validIds.has(p1Id)) {
+          astId = p1Id;
+        } else {
+          const astMatch = playText.match(/\(([^)]+?)\s+assists?\)/i);
+          if (astMatch) {
+            astId = idByLowerName.get(astMatch[1].trim().toLowerCase()) || '';
+          }
+        }
+      }
+      applyToTargets((k) => {
+        const sAcc = getAccum(k, p0Id);
+        if (sAcc) {
+          sAcc.fgA += 1;
+          if (is3) sAcc.fg3A += 1;
+          if (made) {
+            sAcc.fgM += 1;
+            if (is3) sAcc.fg3M += 1;
+            sAcc.pts += pts;
+          }
+        }
+        if (astId) {
+          const aAcc = getAccum(k, astId);
+          if (aAcc) aAcc.ast += 1;
+        }
+      });
+    } else if (isFreeThrow) {
+      const isTech = /technical/i.test(combined);
+      applyToTargets((k) => {
+        const sAcc = getAccum(k, p0Id);
+        if (sAcc) {
+          if (!isTech || made) sAcc.ftA += 1;
+          if (made) {
+            sAcc.ftM += 1;
+            sAcc.pts += 1;
+          }
+        }
+      });
+    } else if (/rebound/i.test(combined) && p0Id) {
+      const isOff = /offensive/i.test(combined);
+      applyToTargets((k) => {
+        const rAcc = getAccum(k, p0Id);
+        if (rAcc) {
+          rAcc.reb += 1;
+          if (isOff) rAcc.oreb += 1;
+          else rAcc.dreb += 1;
+        }
+      });
+    } else if (
+      /turnover|traveling|bad pass|lost ball|out of bounds|backcourt|double dribble|palming|3-second|5-second|8-second|goaltending/i.test(
+        combined
+      )
+    ) {
+      let stlId = '';
+      if (/steals?/i.test(playText)) {
+        if (p1Id && validIds.has(p1Id)) {
+          stlId = p1Id;
+        } else {
+          const stMatch = playText.match(/\(([^)]+?)\s+steals?\)/i);
+          if (stMatch) {
+            stlId = idByLowerName.get(stMatch[1].trim().toLowerCase()) || '';
+          }
+        }
+      }
+      applyToTargets((k) => {
+        if (p0Id && !/goaltending/i.test(combined)) {
+          const tAcc = getAccum(k, p0Id);
+          if (tAcc) tAcc.to += 1;
+        }
+        if (stlId) {
+          const stAcc = getAccum(k, stlId);
+          if (stAcc) stAcc.stl += 1;
+        }
+      });
+    } else if (/foul/i.test(combined) && !/technical/i.test(combined) && p0Id) {
+      applyToTargets((k) => {
+        const fAcc = getAccum(k, p0Id);
+        if (fAcc) fAcc.pf += 1;
+      });
+    }
+  }
+
+  const buildSideSlice = (
+    roster: PlayerStatLine[],
+    bMap: Map<string, PlayerAccum>
+  ) => {
+    let tPts = 0;
+    let tReb = 0;
+    let tAst = 0;
+    let tStl = 0;
+    let tBlk = 0;
+    let tFgM = 0;
+    let tFgA = 0;
+    let tFg3M = 0;
+    let tFg3A = 0;
+    let tFtM = 0;
+    let tFtA = 0;
+
+    const rows: PlayerStatLine[] = [];
+    for (const base of roster) {
+      if (base.didNotPlay) continue;
+      const acc = bMap.get(base.id);
+      if (!acc || !acc.touched) continue;
+
+      tPts += acc.pts;
+      tReb += acc.reb;
+      tAst += acc.ast;
+      tStl += acc.stl;
+      tBlk += acc.blk;
+      tFgM += acc.fgM;
+      tFgA += acc.fgA;
+      tFg3M += acc.fg3M;
+      tFg3A += acc.fg3A;
+      tFtM += acc.ftM;
+      tFtA += acc.ftA;
+
+      rows.push({
+        ...base,
+        min: '—',
+        pts: acc.pts,
+        reb: acc.reb,
+        oreb: acc.oreb,
+        dreb: acc.dreb,
+        ast: acc.ast,
+        stl: acc.stl,
+        blk: acc.blk,
+        to: acc.to,
+        pf: acc.pf,
+        fg: `${acc.fgM}-${acc.fgA}`,
+        fg3: `${acc.fg3M}-${acc.fg3A}`,
+        ft: `${acc.ftM}-${acc.ftA}`,
+        plusMinus: '0',
+      });
+    }
+
+    rows.sort((a, b) => {
+      if (a.starter !== b.starter) return a.starter ? -1 : 1;
+      return b.pts - a.pts || b.reb - a.reb || b.ast - a.ast;
+    });
+
+    const totals: Record<string, string> = {
+      PTS: String(tPts),
+      REB: String(tReb),
+      AST: String(tAst),
+      STL: String(tStl),
+      BLK: String(tBlk),
+      FG: `${tFgM}-${tFgA}`,
+      '3PT': `${tFg3M}-${tFg3A}`,
+      FT: `${tFtM}-${tFtA}`,
+    };
+
+    return { players: rows, totals };
+  };
+
+  const result: Partial<Record<PeriodSplitKey, PeriodBoxscoreGroup>> = {};
+  for (const [k, bMap] of buckets.entries()) {
+    const awaySlice = buildSideSlice(awayPlayers, bMap);
+    const homeSlice = buildSideSlice(homePlayers, bMap);
+    if (awaySlice.players.length > 0 || homeSlice.players.length > 0) {
+      result[k] = { away: awaySlice, home: homeSlice };
+    }
+  }
+  return result;
+}
+
 export async function getGameDetail(
   eventId: string,
-  simulate = false
+  simulate = false,
+  opts?: { allowStale?: boolean }
 ): Promise<GameDetailResponse> {
   const { data: baseDetail } = await apiCache.getOrFetch(
-    `nba:detail:v6:${eventId}`,
-    12_000,
+    `nba:detail:v7:${eventId}`,
+    8_000,
     async () => {
       const raw = await fetchJson(`${ESPN_SUMMARY_URL}?event=${encodeURIComponent(eventId)}`);
 
@@ -2353,6 +2728,11 @@ export async function getGameDetail(
         awayBox.players,
         homeBox.players
       );
+      const periodSplits = computePeriodBoxscoreSplits(
+        rawPlays,
+        awayBox.players,
+        homeBox.players
+      );
 
       const preview = parseGamePreview(raw, game, awayMap, homeMap);
       const refinedExcitement = refineExcitementWithFlow(
@@ -2372,6 +2752,7 @@ export async function getGameDetail(
           away: awayBox,
           home: homeBox,
         },
+        periodSplits,
         winProbSeries,
         shots,
         leadFlow,
@@ -2383,6 +2764,7 @@ export async function getGameDetail(
     },
     {
       staleMs: 120_000,
+      allowStale: opts?.allowStale ?? true,
       resolvePolicy: (detail) => {
         const hasBox =
           detail.boxscore.away.players.length > 0 || detail.boxscore.home.players.length > 0;
@@ -2390,7 +2772,7 @@ export async function getGameDetail(
           return { immutable: true, ttlMs: 86_400_000 };
         }
         if (detail.game.state === 'in') {
-          return { ttlMs: 10_000, staleMs: 45_000 };
+          return { ttlMs: 5_000, staleMs: 20_000, persist: false };
         }
         return { ttlMs: 180_000, staleMs: 900_000 };
       },
@@ -2531,6 +2913,7 @@ export async function getGameDetail(
           totals: baseDetail.boxscore.home.totals,
         },
       },
+      periodSplits: baseDetail.periodSplits,
       winProbSeries,
       shots: simShots,
       leadFlow: simLeadFlow,
@@ -2888,6 +3271,472 @@ export async function getPlayerGameLog(playerId: string): Promise<PlayerGameLogR
       } satisfies PlayerGameLogResponse;
     },
     21600_000
+  );
+
+  return data;
+}
+
+// ============================================================
+// NBA Season Individual League Leaders (PTS, REB, AST, 3PM, STL, BLK)
+// ============================================================
+export async function getNbaLeaders(): Promise<NbaLeadersResponse> {
+  const { data } = await apiCache.getOrFetch(
+    'nba:leaders:v1',
+    1800_000,
+    async () => {
+      const raw = await fetchJson(ESPN_LEADERS_V3_URL);
+      const rawCats: any[] = Array.isArray(raw?.leaders?.categories)
+        ? raw.leaders.categories
+        : [];
+
+      const wanted: {
+        key: NbaLeaderCategoryKey;
+        espnNames: string[];
+        labelCn: string;
+        shortLabelCn: string;
+        unitCn: string;
+      }[] = [
+        {
+          key: 'pts',
+          espnNames: ['pointsPerGame'],
+          labelCn: '场均得分榜',
+          shortLabelCn: '得分王',
+          unitCn: '分',
+        },
+        {
+          key: 'reb',
+          espnNames: ['reboundsPerGame'],
+          labelCn: '场均篮板榜',
+          shortLabelCn: '篮板王',
+          unitCn: '板',
+        },
+        {
+          key: 'ast',
+          espnNames: ['assistsPerGame'],
+          labelCn: '场均助攻榜',
+          shortLabelCn: '助攻王',
+          unitCn: '助',
+        },
+        {
+          key: 'fg3',
+          espnNames: ['3PointsMadePerGame', 'threePointFieldGoalsMadePerGame'],
+          labelCn: '场均三分命中榜',
+          shortLabelCn: '三分王',
+          unitCn: '记',
+        },
+        {
+          key: 'stl',
+          espnNames: ['stealsPerGame'],
+          labelCn: '场均抢断榜',
+          shortLabelCn: '抢断王',
+          unitCn: '断',
+        },
+        {
+          key: 'blk',
+          espnNames: ['blocksPerGame'],
+          labelCn: '场均盖帽榜',
+          shortLabelCn: '盖帽王',
+          unitCn: '帽',
+        },
+      ];
+
+      const categories: NbaLeagueLeaderCategory[] = [];
+      for (const def of wanted) {
+        const catObj = rawCats.find((c) => def.espnNames.includes(String(c?.name || '')));
+        const rawList: any[] = Array.isArray(catObj?.leaders) ? catObj.leaders : [];
+        const rows: NbaLeagueLeaderRow[] = rawList.slice(0, 10).map((item, idx) => {
+          const ath = item?.athlete || {};
+          const tm = item?.team || {};
+          const pid = String(ath.id || '');
+          const name = String(ath.displayName || ath.fullName || '');
+          const teamMeta = resolveTeamMeta(
+            tm.abbreviation || '',
+            tm.shortDisplayName || tm.displayName || '',
+            tm.color
+          );
+          return {
+            rank: idx + 1,
+            playerId: pid,
+            name,
+            nameCn: resolvePlayerCn(name, ath.shortName || ''),
+            headshot:
+              ath.headshot?.href ||
+              (pid ? `https://a.espncdn.com/i/headshots/nba/players/full/${pid}.png` : ''),
+            jersey: ath.jersey ? String(ath.jersey) : undefined,
+            position: ath.position?.abbreviation ? String(ath.position.abbreviation) : undefined,
+            teamAbbr: teamMeta.abbr,
+            teamNameCn: teamMeta.nameCn,
+            teamLogo:
+              tm.logos?.[0]?.href ||
+              `https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/${(
+                tm.abbreviation || 'nba'
+              ).toLowerCase()}.png`,
+            teamColor: teamMeta.color,
+            value: Number(item?.value || parseFloat(item?.displayValue || '0') || 0),
+            displayValue: String(item?.displayValue ?? '0'),
+          };
+        });
+
+        if (rows.length > 0) {
+          categories.push({
+            key: def.key,
+            labelCn: def.labelCn,
+            shortLabelCn: def.shortLabelCn,
+            unitCn: def.unitCn,
+            rows,
+          });
+        }
+      }
+
+      const seasonDisplay = String(raw?.currentSeason?.displayName || '常规赛').replace(
+        /Regular Season/i,
+        '常规赛'
+      );
+
+      return {
+        seasonLabel: seasonDisplay,
+        categories,
+        fetchedAt: new Date().toISOString(),
+      };
+    },
+    7200_000
+  );
+
+  return data;
+}
+
+// ============================================================
+// NBA Team Hub (Schedule + Back-to-Back + NBA Cup + Roster + Injuries)
+// ============================================================
+async function getLeagueInjuriesCached(): Promise<any[]> {
+  const { data } = await apiCache.getOrFetch(
+    'nba:injuries:all:v1',
+    600_000,
+    async () => {
+      const json = await fetchJson(ESPN_INJURIES_URL);
+      return Array.isArray(json?.injuries) ? json.injuries : [];
+    },
+    1800_000
+  );
+  return data;
+}
+
+function formatInchesToMeters(displayHeight?: string): string | undefined {
+  if (!displayHeight) return undefined;
+  const m = String(displayHeight).match(/(\d+)\s*'\s*(\d+)/);
+  if (!m) return displayHeight;
+  const feet = Number(m[1]) || 0;
+  const inches = Number(m[2]) || 0;
+  const cm = Math.round((feet * 12 + inches) * 2.54);
+  return cm > 150 ? `${(cm / 100).toFixed(2)}m` : displayHeight;
+}
+
+export async function getNbaTeamHub(teamKey: string): Promise<NbaTeamHubResponse> {
+  const slug = toEspnTeamSlug(teamKey);
+  if (!slug) {
+    throw new Error('Invalid NBA team identifier');
+  }
+
+  const { data } = await apiCache.getOrFetch(
+    `nba:team:hub:v1:${slug}`,
+    300_000,
+    async () => {
+      const [standingsSettled, schedSettled, rosterSettled, injSettled] =
+        await Promise.allSettled([
+          getStandings(),
+          fetchJson(`${ESPN_TEAMS_URL}/${encodeURIComponent(slug)}/schedule`),
+          fetchJson(`${ESPN_TEAMS_URL}/${encodeURIComponent(slug)}/roster`),
+          getLeagueInjuriesCached(),
+        ]);
+
+      if (schedSettled.status !== 'fulfilled') {
+        throw schedSettled.reason;
+      }
+
+      const schedRaw = schedSettled.value;
+      const teamRaw = schedRaw?.team || {};
+      const teamId = String(teamRaw.id || slug);
+      const teamMeta = resolveTeamMeta(
+        teamRaw.abbreviation || slug,
+        teamRaw.shortDisplayName || teamRaw.displayName || '',
+        teamRaw.color
+      );
+
+      // Find standing entry in East or West
+      let standingHit: StandingEntry | undefined;
+      let conferenceCn: string | undefined;
+      if (standingsSettled.status === 'fulfilled') {
+        const eastHit = standingsSettled.value.east.find(
+          (e) => e.team.abbr === teamMeta.abbr || e.team.id === teamId
+        );
+        if (eastHit) {
+          standingHit = eastHit;
+          conferenceCn = '东部联盟';
+        } else {
+          const westHit = standingsSettled.value.west.find(
+            (w) => w.team.abbr === teamMeta.abbr || w.team.id === teamId
+          );
+          if (westHit) {
+            standingHit = westHit;
+            conferenceCn = '西部联盟';
+          }
+        }
+      }
+
+      // Parse full season schedule events + detect Back-to-Back (B2B) + NBA Cup record
+      const rawEvents: any[] = Array.isArray(schedRaw?.events) ? schedRaw.events : [];
+      const sortedEvents = [...rawEvents]
+        .filter((ev) => Number(ev?.seasonType?.type || 2) !== 1) // exclude preseason
+        .sort((a, b) => (Date.parse(a?.date || '') || 0) - (Date.parse(b?.date || '') || 0));
+
+      interface ParsedSchedRow {
+        ts: number;
+        item: NbaTeamScheduleItem;
+        isCupGroup: boolean;
+      }
+
+      const parsedRows: ParsedSchedRow[] = [];
+      for (let i = 0; i < sortedEvents.length; i++) {
+        const ev = sortedEvents[i];
+        const comp = ev?.competitions?.[0];
+        if (!comp) continue;
+
+        const ts = Date.parse(ev.date || '');
+        if (!Number.isFinite(ts)) continue;
+        const startDt = new Date(ts);
+        const beijingDate = SHANGHAI_DATE_FMT.format(startDt);
+        const beijingTime = SHANGHAI_TIME_FMT.format(startDt);
+
+        const rawState = String(comp?.status?.type?.state || 'pre');
+        const state: GameState =
+          rawState === 'in' ? 'in' : rawState === 'post' ? 'post' : 'pre';
+
+        const comps: any[] = Array.isArray(comp.competitors) ? comp.competitors : [];
+        const selfComp =
+          comps.find(
+            (c) =>
+              String(c?.team?.id || c?.id || '') === teamId ||
+              resolveTeamMeta(c?.team?.abbreviation || '').abbr === teamMeta.abbr
+          ) || comps[0];
+        const oppComp = comps.find((c) => c !== selfComp) || comps[1] || comps[0];
+
+        const oppTeam = oppComp?.team || {};
+        const oppMeta = resolveTeamMeta(
+          oppTeam.abbreviation || '',
+          oppTeam.shortDisplayName || oppTeam.displayName || '',
+          oppTeam.color
+        );
+
+        const parseScoreVal = (sc: any): number | null => {
+          if (sc === null || sc === undefined || sc === '') return null;
+          if (typeof sc === 'object') {
+            const v = Number(sc.value ?? sc.displayValue);
+            return Number.isFinite(v) ? v : null;
+          }
+          const v = Number(sc);
+          return Number.isFinite(v) ? v : null;
+        };
+
+        const teamScore = state === 'pre' ? null : parseScoreVal(selfComp?.score);
+        const opponentScore = state === 'pre' ? null : parseScoreVal(oppComp?.score);
+
+        let result: 'W' | 'L' | undefined;
+        if (state === 'post') {
+          if (selfComp?.winner === true) result = 'W';
+          else if (oppComp?.winner === true) result = 'L';
+          else if (teamScore !== null && opponentScore !== null && teamScore !== opponentScore) {
+            result = teamScore > opponentScore ? 'W' : 'L';
+          }
+        }
+
+        const oppRecords: any[] = Array.isArray(oppComp?.record) ? oppComp.record : [];
+        const oppTotalRec =
+          oppRecords.find((r) => r?.type === 'total')?.displayValue ||
+          oppRecords[0]?.displayValue ||
+          undefined;
+
+        const prevTs = parsedRows.length > 0 ? parsedRows[parsedRows.length - 1].ts : 0;
+        const hoursSincePrev = prevTs > 0 ? (ts - prevTs) / 3600_000 : 999;
+        const isBackToBack = hoursSincePrev > 12 && hoursSincePrev <= 31;
+
+        const rawHeadline = Array.isArray(comp.notes) ? comp.notes[0]?.headline : undefined;
+        const tournamentNote = translateTournamentHeadlineCn(rawHeadline);
+        const isCupGroup = /nba cup/i.test(String(rawHeadline || ''));
+
+        parsedRows.push({
+          ts,
+          isCupGroup,
+          item: {
+            id: String(ev.id),
+            beijingDate,
+            beijingTime,
+            dateShort: formatMonthDayShort(beijingDate),
+            state,
+            isHome: selfComp?.homeAway === 'home',
+            opponentId: String(oppTeam.id || ''),
+            opponentAbbr: oppMeta.abbr,
+            opponentNameCn: oppMeta.nameCn,
+            opponentLogo:
+              oppTeam.logos?.[0]?.href ||
+              `https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/${(
+                oppTeam.abbreviation || 'nba'
+              ).toLowerCase()}.png`,
+            opponentRecord: oppTotalRec,
+            teamScore,
+            opponentScore,
+            result,
+            isBackToBack,
+            tournamentNote,
+          },
+        });
+      }
+
+      // Compute NBA Cup W-L & Point Differential
+      let cupWins = 0;
+      let cupLosses = 0;
+      let cupDiff = 0;
+      let cupCount = 0;
+      for (const r of parsedRows) {
+        if (!r.isCupGroup) continue;
+        cupCount += 1;
+        if (
+          r.item.state === 'post' &&
+          r.item.teamScore !== null &&
+          r.item.opponentScore !== null
+        ) {
+          if (r.item.result === 'W') cupWins += 1;
+          else if (r.item.result === 'L') cupLosses += 1;
+          cupDiff += r.item.teamScore - r.item.opponentScore;
+        }
+      }
+
+      const recentGames = parsedRows
+        .filter((r) => r.item.state === 'post')
+        .slice(-8)
+        .reverse()
+        .map((r) => r.item);
+
+      const upcomingGames = parsedRows
+        .filter((r) => r.item.state === 'in' || r.item.state === 'pre')
+        .slice(0, 8)
+        .map((r) => r.item);
+
+      // Parse injuries for this team
+      const injuries: NbaInjuryItem[] = [];
+      const injuryByPid = new Map<string, NbaInjuryItem>();
+      if (injSettled.status === 'fulfilled') {
+        const teamInjBlock = injSettled.value.find((blk: any) => {
+          const t = blk?.team || blk;
+          if (String(t?.id || '') === teamId) return true;
+          if (t?.abbreviation) {
+            return resolveTeamMeta(t.abbreviation).abbr === teamMeta.abbr;
+          }
+          return false;
+        });
+        for (const inj of teamInjBlock?.injuries || []) {
+          const ath = inj?.athlete || {};
+          const pid = String(ath.id || '');
+          const name = String(ath.displayName || ath.fullName || '');
+          if (!name) continue;
+          const { severity, statusCn } = translateInjuryStatusCn(
+            inj?.status,
+            inj?.type?.abbreviation
+          );
+          const item: NbaInjuryItem = {
+            id: pid || `${teamMeta.abbr}-${name}`,
+            name,
+            nameCn: resolvePlayerCn(name, ath.shortName || ''),
+            headshot:
+              ath.headshot?.href ||
+              (pid ? `https://a.espncdn.com/i/headshots/nba/players/full/${pid}.png` : undefined),
+            jersey: ath.jersey ? String(ath.jersey) : undefined,
+            position: ath.position?.abbreviation ? String(ath.position.abbreviation) : '',
+            severity,
+            statusCn,
+            reasonCn: translateInjuryReasonCn(inj?.details),
+          };
+          injuries.push(item);
+          if (pid) injuryByPid.set(pid, item);
+        }
+        injuries.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+      }
+
+      // Parse roster
+      const roster: NbaTeamRosterMember[] = [];
+      if (rosterSettled.status === 'fulfilled') {
+        const rawAthletes: any[] = Array.isArray(rosterSettled.value?.athletes)
+          ? rosterSettled.value.athletes
+          : [];
+        for (const ath of rawAthletes) {
+          const pid = String(ath?.id || '');
+          const name = String(ath?.displayName || ath?.fullName || '');
+          if (!pid || !name) continue;
+          const injHit = injuryByPid.get(pid);
+          roster.push({
+            id: pid,
+            name,
+            nameCn: resolvePlayerCn(name, ath?.shortName || ''),
+            headshot:
+              ath?.headshot?.href ||
+              `https://a.espncdn.com/i/headshots/nba/players/full/${pid}.png`,
+            jersey: ath?.jersey ? String(ath.jersey) : undefined,
+            position: ath?.position?.abbreviation ? String(ath.position.abbreviation) : 'G/F',
+            age: typeof ath?.age === 'number' ? ath.age : undefined,
+            heightDisplay: formatInchesToMeters(ath?.displayHeight),
+            experienceYears:
+              typeof ath?.experience?.years === 'number' ? ath.experience.years : undefined,
+            injuryStatusCn: injHit?.statusCn,
+            injurySeverity: injHit?.severity,
+            injuryReasonCn: injHit?.reasonCn,
+          });
+        }
+      }
+
+      return {
+        team: {
+          id: teamId,
+          abbr: teamMeta.abbr,
+          cityCn: teamMeta.cityCn,
+          nameCn: teamMeta.nameCn,
+          fullNameCn: teamMeta.fullNameCn,
+          logo:
+            standingHit?.team.logo ||
+            teamRaw.logo ||
+            `https://a.espncdn.com/i/teamlogos/nba/500/scoreboard/${slug}.png`,
+          color: teamMeta.color,
+          conferenceCn,
+          seed: standingHit?.seed,
+          record:
+            standingHit
+              ? `${standingHit.wins}-${standingHit.losses}`
+              : String(teamRaw.recordSummary || '0-0'),
+          homeRecord: standingHit?.homeRecord || '-',
+          awayRecord: standingHit?.awayRecord || '-',
+          last10: standingHit?.last10 || '-',
+          streak: standingHit?.streak || '-',
+          isWinStreak: standingHit?.isWinStreak ?? true,
+          ppg: standingHit?.ppg || '-',
+          oppPpg: standingHit?.oppPpg || '-',
+          diff: standingHit?.diff || '0.0',
+          diffNum: standingHit?.diffNum ?? 0,
+        },
+        nbaCupSummary:
+          cupCount > 0
+            ? {
+                wins: cupWins,
+                losses: cupLosses,
+                pointDiff: cupDiff,
+                gamesCount: cupCount,
+              }
+            : undefined,
+        upcomingGames,
+        recentGames,
+        roster,
+        injuries,
+        fetchedAt: new Date().toISOString(),
+      } satisfies NbaTeamHubResponse;
+    },
+    1800_000
   );
 
   return data;

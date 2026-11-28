@@ -55,6 +55,7 @@ export interface NormalizedGame {
   away: TeamSide;
   home: TeamSide;
   venue?: string;
+  tournamentNote?: string;
   isSimulated?: boolean;
   lastAction?: string;
   scoringSide?: 'away' | 'home';
@@ -289,6 +290,26 @@ export interface GamePreviewData {
   seasonSeries: NbaSeasonSeriesSummary | null;
 }
 
+export type BoxscorePeriodKey =
+  | 'all'
+  | 'q1'
+  | 'q2'
+  | 'q3'
+  | 'q4'
+  | 'ot'
+  | 'clutch';
+
+export interface PeriodBoxscoreGroup {
+  away: {
+    players: PlayerStatLine[];
+    totals: Record<string, string>;
+  };
+  home: {
+    players: PlayerStatLine[];
+    totals: Record<string, string>;
+  };
+}
+
 export interface GameDetailResponse {
   game: NormalizedGame;
   teamStats: TeamComparisonStat[];
@@ -302,6 +323,7 @@ export interface GameDetailResponse {
       totals: Record<string, string>;
     };
   };
+  periodSplits?: Partial<Record<Exclude<BoxscorePeriodKey, 'all'>, PeriodBoxscoreGroup>>;
   winProbSeries: WinProbPoint[];
   shots: NbaShotPoint[];
   leadFlow: LeadFlowPoint[];
@@ -402,5 +424,114 @@ export interface PlayerGameLogResponse {
     tsPct: number;
   };
   games: PlayerGameLogItem[];
+  fetchedAt: string;
+}
+
+export interface NbaLeagueLeaderRow {
+  rank: number;
+  playerId: string;
+  name: string;
+  nameCn: string;
+  headshot: string;
+  jersey?: string;
+  position?: string;
+  teamAbbr: string;
+  teamNameCn: string;
+  teamLogo: string;
+  teamColor: string;
+  value: number;
+  displayValue: string;
+}
+
+export type NbaLeaderCategoryKey = 'pts' | 'reb' | 'ast' | 'fg3' | 'stl' | 'blk';
+
+export interface NbaLeagueLeaderCategory {
+  key: NbaLeaderCategoryKey;
+  labelCn: string;
+  shortLabelCn: string;
+  unitCn: string;
+  rows: NbaLeagueLeaderRow[];
+}
+
+export interface NbaLeadersResponse {
+  seasonLabel: string;
+  categories: NbaLeagueLeaderCategory[];
+  fetchedAt: string;
+}
+
+export interface NbaTeamScheduleItem {
+  id: string;
+  beijingDate: string;
+  beijingTime: string;
+  dateShort: string;
+  state: GameState;
+  isHome: boolean;
+  opponentId: string;
+  opponentAbbr: string;
+  opponentNameCn: string;
+  opponentLogo: string;
+  opponentRecord?: string;
+  teamScore: number | null;
+  opponentScore: number | null;
+  result?: 'W' | 'L';
+  isBackToBack?: boolean;
+  tournamentNote?: string;
+}
+
+export interface NbaTeamRosterMember {
+  id: string;
+  name: string;
+  nameCn: string;
+  headshot: string;
+  jersey?: string;
+  position: string;
+  age?: number;
+  heightDisplay?: string;
+  experienceYears?: number;
+  injuryStatusCn?: string;
+  injurySeverity?: InjurySeverity;
+  injuryReasonCn?: string;
+}
+
+export interface NbaTeamHubSeed {
+  id?: string;
+  abbr: string;
+  nameCn?: string;
+  logo?: string;
+  color?: string;
+}
+
+export interface NbaTeamHubResponse {
+  team: {
+    id: string;
+    abbr: string;
+    cityCn: string;
+    nameCn: string;
+    fullNameCn: string;
+    logo: string;
+    color: string;
+    conferenceCn?: string;
+    seed?: number;
+    record: string;
+    homeRecord: string;
+    awayRecord: string;
+    last10: string;
+    streak: string;
+    isWinStreak: boolean;
+    ppg: string;
+    oppPpg: string;
+    diff: string;
+    diffNum: number;
+  };
+  nbaCupSummary?: {
+    wins: number;
+    losses: number;
+    pointDiff: number;
+    gamesCount: number;
+  };
+  upcomingGames: NbaTeamScheduleItem[];
+  recentGames: NbaTeamScheduleItem[];
+  roster: NbaTeamRosterMember[];
+  injuries: NbaInjuryItem[];
   fetchedAt: string;
 }

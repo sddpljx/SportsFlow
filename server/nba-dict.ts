@@ -64,6 +64,41 @@ export function resolveTeamMeta(espnAbbr: string, fallbackEn = '', fallbackColor
   };
 }
 
+const CANONICAL_TO_ESPN_SLUG: Record<string, string> = {
+  GSW: 'gs',
+  NYK: 'ny',
+  SAS: 'sa',
+  NOP: 'no',
+  UTA: 'utah',
+  WAS: 'wsh',
+};
+
+export function toEspnTeamSlug(idOrAbbr: string): string {
+  const clean = String(idOrAbbr || '').trim();
+  if (/^\d+$/.test(clean)) return clean;
+  const upper = clean.toUpperCase();
+  const canonical = ESPN_ABBR_ALIAS[upper] || upper;
+  return CANONICAL_TO_ESPN_SLUG[canonical] || canonical.toLowerCase();
+}
+
+export function translateTournamentHeadlineCn(rawHeadline?: string): string | undefined {
+  const h = String(rawHeadline || '').trim();
+  if (!h) return undefined;
+  if (/nba cup/i.test(h)) {
+    if (/championship|final/i.test(h) && !/semi|quarter/i.test(h)) return 'NBA杯 · 冠军决赛';
+    if (/semifinal/i.test(h)) return 'NBA杯 · 半决赛';
+    if (/quarterfinal/i.test(h)) return 'NBA杯 · 八强淘汰赛';
+    if (/group/i.test(h)) return 'NBA杯 · 小组赛';
+    return 'NBA杯';
+  }
+  if (/play-in/i.test(h)) return '季后赛附加赛';
+  if (/nba finals/i.test(h)) return 'NBA 总决赛';
+  if (/conf.*finals|conference finals/i.test(h)) return '分区决赛';
+  if (/semifinals/i.test(h)) return '分区半决赛';
+  if (/first round/i.test(h)) return '季后赛首轮';
+  return undefined;
+}
+
 const PLAYER_CN_MAP: Record<string, string> = {
   'LeBron James': '詹姆斯',
   'Stephen Curry': '库里',

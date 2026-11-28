@@ -16,6 +16,7 @@ export interface CachePolicy {
 
 export interface GetOrFetchOptions<T> {
   staleMs?: number;
+  allowStale?: boolean;
   immutable?: boolean;
   persist?: boolean;
   resolvePolicy?: (data: T) => Partial<CachePolicy>;
@@ -149,6 +150,7 @@ export class TieredCache {
     }
     return {
       staleMs: staleMsOrOpts?.staleMs ?? ttlMs * 3,
+      allowStale: staleMsOrOpts?.allowStale ?? true,
       immutable: staleMsOrOpts?.immutable ?? false,
       persist: staleMsOrOpts?.persist ?? true,
       resolvePolicy: staleMsOrOpts?.resolvePolicy,
@@ -187,7 +189,7 @@ export class TieredCache {
     }
 
     // Stale-while-revalidate: serve cached immediately while refreshing in background
-    if (hit && now < hit.staleUntil) {
+    if (opts.allowStale !== false && hit && now < hit.staleUntil) {
       if (!this.inflight.has(key)) {
         const bg = fetcher()
           .then((fresh) => {

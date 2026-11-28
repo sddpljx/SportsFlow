@@ -434,7 +434,7 @@ function HighlightStageCard({
 
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-zinc-300">
               <span className="whitespace-nowrap">
-                实时比分：{game.away.nameCn}{' '}
+                回合比分：{game.away.nameCn}{' '}
                 <strong
                   className={
                     play.side === 'away' ? 'font-black text-amber-300' : 'text-white'
@@ -588,15 +588,24 @@ export function NbaPlayByPlayView({
 
   // Auto-fire Highlight Stage on newly streamed live plays ('in' state)
   const prevPlayCountRef = useRef<number>(plays.length);
+  const prevGameIdRef = useRef<string>(game.id);
   useEffect(() => {
+    if (prevGameIdRef.current !== game.id) {
+      prevGameIdRef.current = game.id;
+      prevPlayCountRef.current = plays.length;
+      return;
+    }
     if (game.state === 'in' && plays.length > prevPlayCountRef.current && !isPlaying) {
-      const latest = plays[plays.length - 1];
-      if (latest && (latest.highlight || latest.scoreValue >= 3)) {
-        triggerStage(latest);
+      const added = plays.slice(prevPlayCountRef.current);
+      const stageCandidate = [...added]
+        .reverse()
+        .find((p) => Boolean(p.highlight) || p.scoreValue >= 3);
+      if (stageCandidate) {
+        triggerStage(stageCandidate);
       }
     }
     prevPlayCountRef.current = plays.length;
-  }, [plays, game.state, isPlaying, triggerStage]);
+  }, [plays, game.id, game.state, isPlaying, triggerStage]);
 
   // Determine next play index during automated replay according to replayPace
   const findNextReplayIdx = useCallback(

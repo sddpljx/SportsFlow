@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   GameDetailResponse,
+  NbaLeadersResponse,
+  NbaTeamHubResponse,
   NormalizedGame,
   PlayerGameLogResponse,
   ScoreboardResponse,
@@ -12,7 +14,9 @@ const boardMemoryCache = new Map<string, ScoreboardResponse>();
 const upcomingMemoryCache = new Map<string, UpcomingScoreboardResponse>();
 const detailMemoryCache = new Map<string, GameDetailResponse>();
 const playerLogMemoryCache = new Map<string, PlayerGameLogResponse>();
+const teamHubMemoryCache = new Map<string, NbaTeamHubResponse>();
 let standingsMemoryCache: StandingsResponse | null = null;
+let leadersMemoryCache: NbaLeadersResponse | null = null;
 
 export function getBeijingToday(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -508,6 +512,108 @@ export function useStandings(active: boolean) {
       cancelled = true;
     };
   }, [active]);
+
+  return { data, loading, error };
+}
+
+export function useNbaLeaders(active: boolean) {
+  const [data, setData] = useState<NbaLeadersResponse | null>(() => leadersMemoryCache);
+  const [loading, setLoading] = useState<boolean>(() => !leadersMemoryCache);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    if (leadersMemoryCache) {
+      setData(leadersMemoryCache);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    let cancelled = false;
+    fetch('/api/nba/leaders')
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((json: NbaLeadersResponse) => {
+        if (cancelled) return;
+        leadersMemoryCache = json;
+        setData(json);
+        setError(null);
+      })
+      .catch((err: any) => {
+        if (!cancelled) setError(err?.message || '加载联盟数据榜失败');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [active]);
+
+  return { data, loading, error };
+}
+
+export function useNbaTeamHub(teamKey: string | null) {
+  const normKey = teamKey ? teamKey.trim().toUpperCase() : '';
+  const [data, setData] = useState<NbaTeamHubResponse | null>(() =>
+    normKey ? teamHubMemoryCache.get(normKey) ?? null : null
+  );
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!normKey) {
+      setData(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
+    const cached = teamHubMemoryCache.get(normKey);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    setData(null);
+    setError(null);
+    setLoading(true);
+
+    let cancelled = false;
+    fetch(`/api/nba/team/${encodeURIComponent(normKey)}`)
+      .then(async (res) => {
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          throw new Error(body?.error || `HTTP ${res.status}`);
+        }
+        return res.json();
+      })
+      .then((json: NbaTeamHubResponse) => {
+        if (cancelled) return;
+        teamHubMemoryCache.set(normKey, json);
+        if (json.team.abbr) {
+          teamHubMemoryCache.set(json.team.abbr.toUpperCase(), json);
+        }
+        setData(json);
+        setError(null);
+      })
+      .catch((err: any) => {
+        if (!cancelled) setError(err?.message || '加载球队主页失败');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [normKey]);
 
   return { data, loading, error };
 }

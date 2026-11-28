@@ -1,11 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { AnimatePresence, motion, useDragControls } from 'motion/react';
-import { Activity, Shield, Swords, X } from 'lucide-react';
+import {
+  Activity,
+  Check,
+  Eye,
+  EyeOff,
+  Flame,
+  Share2,
+  Shield,
+  Sparkles,
+  Swords,
+  X,
+} from 'lucide-react';
 import type {
   LolGoldDiffPoint,
   LolMatchCardData,
   LolMatchDetailResponse,
   LolPlayerGameStats,
+  LolPlayerItem,
 } from '../types/lol';
 import { RollingNumber } from './RollingNumber';
 import { LolRoleBadge } from './PositionBadge';
@@ -15,8 +27,11 @@ interface LolDetailSheetProps {
   detail: LolMatchDetailResponse | null;
   loading: boolean;
   error: string | null;
+  noSpoiler?: boolean;
   selectedGameNum: number | undefined;
   onSelectGameNum: (num: number) => void;
+  onShareLink?: () => void;
+  copiedShare?: boolean;
   onClose: () => void;
 }
 
@@ -38,29 +53,169 @@ function formatGoldK(g: number): string {
   return `${(g / 1000).toFixed(1)}k`;
 }
 
+const DRAGON_BADGE_META: Record<
+  string,
+  { labelCn: string; shortCn: string; cls: string; dotCls: string }
+> = {
+  infernal: {
+    labelCn: '炼狱火龙',
+    shortCn: '火龙',
+    cls: 'bg-orange-500/14 text-orange-700 ring-1 ring-orange-500/30 dark:bg-orange-400/16 dark:text-orange-300',
+    dotCls: 'bg-orange-500',
+  },
+  mountain: {
+    labelCn: '山脉土龙',
+    shortCn: '土龙',
+    cls: 'bg-amber-600/14 text-amber-800 ring-1 ring-amber-600/30 dark:bg-amber-500/16 dark:text-amber-300',
+    dotCls: 'bg-amber-600',
+  },
+  ocean: {
+    labelCn: '海洋水龙',
+    shortCn: '水龙',
+    cls: 'bg-teal-500/14 text-teal-700 ring-1 ring-teal-500/30 dark:bg-teal-400/16 dark:text-teal-300',
+    dotCls: 'bg-teal-500',
+  },
+  cloud: {
+    labelCn: '云端风龙',
+    shortCn: '风龙',
+    cls: 'bg-sky-500/14 text-sky-700 ring-1 ring-sky-500/30 dark:bg-sky-400/16 dark:text-sky-300',
+    dotCls: 'bg-sky-400',
+  },
+  hextech: {
+    labelCn: '海克斯亚龙',
+    shortCn: '海克斯',
+    cls: 'bg-indigo-500/14 text-indigo-700 ring-1 ring-indigo-500/30 dark:bg-indigo-400/16 dark:text-indigo-300',
+    dotCls: 'bg-indigo-500',
+  },
+  chemtech: {
+    labelCn: '炼金科技亚龙',
+    shortCn: '炼金',
+    cls: 'bg-lime-500/14 text-lime-700 ring-1 ring-lime-500/30 dark:bg-lime-400/16 dark:text-lime-300',
+    dotCls: 'bg-lime-500',
+  },
+  elder: {
+    labelCn: '远古巨龙',
+    shortCn: '远古龙',
+    cls: 'bg-purple-500/18 text-purple-700 ring-1 ring-purple-500/40 dark:bg-purple-400/20 dark:text-purple-200',
+    dotCls: 'bg-purple-500',
+  },
+};
+
+function DragonSoulPills({
+  dragons,
+  align = 'left',
+}: {
+  dragons: string[];
+  align?: 'left' | 'right';
+}) {
+  if (!dragons || dragons.length === 0) {
+    return (
+      <span className="text-xs font-medium text-zinc-400 dark:text-zinc-500">
+        暂未控龙
+      </span>
+    );
+  }
+  const elementalCount = dragons.filter((d) => d !== 'elder').length;
+  const hasSoul = elementalCount >= 4;
+
+  return (
+    <div
+      className={`flex flex-wrap items-center gap-1 ${
+        align === 'right' ? 'justify-end' : 'justify-start'
+      }`}
+    >
+      {dragons.map((raw, idx) => {
+        const key = String(raw || '').toLowerCase();
+        const meta = DRAGON_BADGE_META[key] || {
+          labelCn: raw || '元素亚龙',
+          shortCn: '亚龙',
+          cls: 'bg-zinc-200/70 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+          dotCls: 'bg-zinc-400',
+        };
+        return (
+          <span
+            key={`${key}-${idx}`}
+            title={`第 ${idx + 1} 条 · ${meta.labelCn}`}
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${meta.cls}`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${meta.dotCls}`} />
+            <span>{meta.shortCn}</span>
+          </span>
+        );
+      })}
+      {hasSoul && (
+        <span className="inline-flex items-center gap-0.5 rounded-full bg-gradient-to-r from-amber-500/20 to-orange-500/20 px-2 py-0.5 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-500/35 dark:text-amber-300">
+          <Flame className="h-3 w-3 text-amber-500" />
+          <span>龙魂</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
 function ItemRow({
   items,
   align = 'left',
 }: {
-  items: { id: number; iconUrl: string }[];
+  items: LolPlayerItem[];
   align?: 'left' | 'right';
 }) {
+  const [activeSlot, setActiveSlot] = useState<number | null>(null);
   const slots = Array.from({ length: 6 }).map((_, idx) => items[idx] ?? null);
+
   return (
     <div
-      className={`flex items-center gap-1 ${
+      className={`relative flex items-center gap-1 ${
         align === 'right' ? 'justify-end' : 'justify-start'
       }`}
+      onMouseLeave={() => setActiveSlot(null)}
     >
       {slots.map((it, idx) =>
         it ? (
-          <img
+          <div
             key={`${it.id}-${idx}`}
-            src={it.iconUrl}
-            alt=""
-            loading="lazy"
-            className="h-6 w-6 rounded-lg border border-zinc-200/60 bg-zinc-900 object-cover sm:h-7 sm:w-7 dark:border-zinc-700"
-          />
+            className="relative"
+            onMouseEnter={() => setActiveSlot(idx)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveSlot((prev) => (prev === idx ? null : idx));
+            }}
+          >
+            <img
+              src={it.iconUrl}
+              alt={it.nameCn || ''}
+              title={
+                it.nameCn
+                  ? `${it.nameCn}${it.totalGold ? ` (${it.totalGold}G)` : ''}${
+                      it.descCn ? ` · ${it.descCn}` : ''
+                    }`
+                  : undefined
+              }
+              loading="lazy"
+              className="h-6 w-6 cursor-help rounded-lg border border-zinc-200/60 bg-zinc-900 object-cover transition hover:scale-105 hover:ring-2 hover:ring-amber-400/60 sm:h-7 sm:w-7 dark:border-zinc-700"
+            />
+            {activeSlot === idx && it.nameCn && (
+              <div
+                className={`pointer-events-none absolute bottom-full z-30 mb-1.5 w-max max-w-[200px] rounded-xl border border-zinc-700/80 bg-zinc-900/96 px-2.5 py-1.5 text-left text-[11px] text-zinc-100 shadow-xl backdrop-blur-md ${
+                  align === 'right' ? 'right-0' : 'left-0'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 font-extrabold text-white">
+                  <span className="truncate">{it.nameCn}</span>
+                  {it.totalGold ? (
+                    <span className="shrink-0 text-amber-400 tabular-nums">
+                      {it.totalGold}G
+                    </span>
+                  ) : null}
+                </div>
+                {it.descCn && (
+                  <div className="mt-0.5 line-clamp-2 leading-snug text-zinc-300">
+                    {it.descCn}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         ) : (
           <div
             key={`empty-${idx}`}
@@ -81,79 +236,141 @@ function GoldDiffChart({
   blueCode: string;
   redCode: string;
 }) {
+  const gradId = useId();
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   if (series.length < 2) return null;
 
   const width = 600;
-  const height = 156;
-  const padY = 18;
-  const maxAbs = Math.max(
-    3000,
-    ...series.map((p) => Math.abs(p.goldDiff))
-  );
+  const height = 168;
+  const padY = 20;
+  const midY = height / 2;
+  const maxAbs = Math.max(3000, ...series.map((p) => Math.abs(p.goldDiff)));
 
   const coords = series.map((pt, i) => {
     const x = (i / (series.length - 1)) * width;
     const norm = pt.goldDiff / maxAbs;
-    const y = height / 2 - norm * (height / 2 - padY);
+    const y = midY - norm * (midY - padY);
     return { x, y, ...pt };
   });
 
-  const pathD = coords
+  const linePath = coords
     .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
     .join(' ');
+  const areaPath = `${linePath} L ${width} ${midY} L 0 ${midY} Z`;
 
   const active =
     hoverIdx !== null && coords[hoverIdx] ? coords[hoverIdx] : coords[coords.length - 1];
   const blueAhead = active.goldDiff >= 0;
+  const swingNodes = coords
+    .map((c, idx) => ({ ...c, idx }))
+    .filter((c) => Boolean(c.eventNote));
 
   return (
     <div className="rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-4.5 dark:border-zinc-800 dark:bg-zinc-900/60">
-      <div className="mb-2.5 flex items-center justify-between text-[13px]">
-        <span className="font-bold text-zinc-800 dark:text-zinc-100">
-          团队经济差走势
-        </span>
-        <span
-          className={`font-extrabold tabular-nums ${
-            blueAhead
-              ? 'text-sky-600 dark:text-sky-400'
-              : 'text-rose-600 dark:text-rose-400'
-          }`}
-        >
-          {active.minuteLabel} ·{' '}
-          {blueAhead
-            ? `${blueCode} 领先 +${formatGoldK(active.goldDiff)}`
-            : `${redCode} 领先 +${formatGoldK(Math.abs(active.goldDiff))}`}
-        </span>
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[13px]">
+        <div className="flex items-center gap-2">
+          <span className="font-bold text-zinc-800 dark:text-zinc-100">
+            团队经济差高精度曲线
+          </span>
+          <span className="rounded-md bg-zinc-200/75 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-600 tabular-nums dark:bg-zinc-800 dark:text-zinc-400">
+            {series.length} 采样帧
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {active.eventNote && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+                active.eventSide === 'red'
+                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                  : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+              }`}
+            >
+              {active.eventNote}
+            </span>
+          )}
+          <span
+            className={`font-extrabold tabular-nums ${
+              blueAhead
+                ? 'text-sky-600 dark:text-sky-400'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          >
+            {active.minuteLabel} ·{' '}
+            {blueAhead
+              ? `${blueCode} +${formatGoldK(active.goldDiff)}`
+              : `${redCode} +${formatGoldK(Math.abs(active.goldDiff))}`}
+          </span>
+        </div>
       </div>
 
       <div className="pointer-events-none flex justify-between text-xs font-semibold text-sky-600/85 dark:text-sky-400/85">
-        <span>↑ 蓝色方 {blueCode} 优势</span>
+        <span>↑ 蓝色方 {blueCode} 经济领先</span>
         <span className="tabular-nums">+{formatGoldK(maxAbs)}</span>
       </div>
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-38 w-full touch-none overflow-visible"
+        className="h-42 w-full touch-none overflow-visible"
         onMouseMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
           setHoverIdx(Math.round(ratio * (coords.length - 1)));
         }}
+        onTouchMove={(e) => {
+          if (!e.touches[0]) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const ratio = Math.max(
+            0,
+            Math.min(1, (e.touches[0].clientX - rect.left) / rect.width)
+          );
+          setHoverIdx(Math.round(ratio * (coords.length - 1)));
+        }}
         onMouseLeave={() => setHoverIdx(null)}
       >
+        <defs>
+          <clipPath id={`${gradId}-top`}>
+            <rect x={0} y={0} width={width} height={midY} />
+          </clipPath>
+          <clipPath id={`${gradId}-bot`}>
+            <rect x={0} y={midY} width={width} height={midY} />
+          </clipPath>
+          <linearGradient id={`${gradId}-blue`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#0ea5e9" stopOpacity={0.28} />
+            <stop offset="100%" stopColor="#0ea5e9" stopOpacity={0.02} />
+          </linearGradient>
+          <linearGradient id={`${gradId}-red`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#f43f5e" stopOpacity={0.02} />
+            <stop offset="100%" stopColor="#f43f5e" stopOpacity={0.28} />
+          </linearGradient>
+        </defs>
+
+        {/* Zero Baseline */}
         <line
           x1={0}
-          y1={height / 2}
+          y1={midY}
           x2={width}
-          y2={height / 2}
+          y2={midY}
           stroke="currentColor"
           strokeDasharray="4 4"
           className="text-zinc-300 dark:text-zinc-700"
         />
 
+        {/* Split Area Fill */}
+        <path
+          d={areaPath}
+          fill={`url(#${gradId}-blue)`}
+          clipPath={`url(#${gradId}-top)`}
+        />
+        <path
+          d={areaPath}
+          fill={`url(#${gradId}-red)`}
+          clipPath={`url(#${gradId}-bot)`}
+        />
+
+        {/* Main Curve */}
         <motion.path
-          d={pathD}
+          d={linePath}
           fill="none"
           stroke={blueAhead ? '#0ea5e9' : '#f43f5e'}
           strokeWidth={2.8}
@@ -164,21 +381,86 @@ function GoldDiffChart({
           transition={{ duration: 0.55, ease: 'easeOut' }}
         />
 
+        {/* Hover Crosshair */}
+        {hoverIdx !== null && (
+          <line
+            x1={active.x}
+            y1={8}
+            x2={active.x}
+            y2={height - 8}
+            stroke="currentColor"
+            strokeWidth={1}
+            className="text-zinc-400/60 dark:text-zinc-500/60"
+          />
+        )}
+
+        {/* Key Baron / Swing Milestone Markers */}
+        {swingNodes.map((node) => (
+          <g
+            key={`swing-${node.idx}`}
+            className="cursor-pointer"
+            onClick={() => setHoverIdx(node.idx)}
+          >
+            <circle
+              cx={node.x}
+              cy={node.y}
+              r={6.5}
+              fill={node.eventSide === 'red' ? '#f43f5e' : '#0ea5e9'}
+              fillOpacity={0.22}
+            />
+            <circle
+              cx={node.x}
+              cy={node.y}
+              r={3.5}
+              fill={node.eventSide === 'red' ? '#f43f5e' : '#0ea5e9'}
+              className="stroke-white stroke-1 dark:stroke-zinc-900"
+            />
+          </g>
+        ))}
+
+        {/* Active Cursor Dot */}
         <circle
           cx={active.x}
           cy={active.y}
-          r={5}
+          r={5.2}
           fill={blueAhead ? '#0ea5e9' : '#f43f5e'}
           className="stroke-white stroke-2 dark:stroke-zinc-900"
         />
       </svg>
 
       <div className="pointer-events-none flex justify-between text-xs font-semibold text-rose-600/85 dark:text-rose-400/85">
-        <span>↓ 红色方 {redCode} 优势</span>
+        <span>↓ 红色方 {redCode} 经济领先</span>
         <span className="tabular-nums">
           {coords[0].minuteLabel} → {coords[coords.length - 1].minuteLabel}
         </span>
       </div>
+
+      {/* Clickable Key Turning Points Strip */}
+      {swingNodes.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-zinc-200/70 pt-2.5 dark:border-zinc-800">
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-zinc-400">
+            <Sparkles className="h-3 w-3 text-amber-500" />
+            关键节点：
+          </span>
+          {swingNodes.map((sn) => (
+            <button
+              key={`chip-${sn.idx}`}
+              type="button"
+              onMouseEnter={() => setHoverIdx(sn.idx)}
+              onClick={() => setHoverIdx(sn.idx)}
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition tabular-nums ${
+                hoverIdx === sn.idx
+                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                  : sn.eventSide === 'red'
+                  ? 'bg-rose-500/12 text-rose-700 hover:bg-rose-500/20 dark:text-rose-300'
+                  : 'bg-sky-500/12 text-sky-700 hover:bg-sky-500/20 dark:text-sky-300'
+              }`}
+            >
+              {sn.minuteLabel} {sn.eventNote}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -383,21 +665,32 @@ export function LolDetailSheet({
   detail,
   loading,
   error,
+  noSpoiler = false,
   selectedGameNum,
   onSelectGameNum,
+  onShareLink,
+  copiedShare = false,
   onClose,
 }: LolDetailSheetProps) {
   const isMobile = useIsMobile();
   const dragControls = useDragControls();
   const [tab, setTab] = useState<'lanes' | 'gold'>('lanes');
+  const [spoilerRevealed, setSpoilerRevealed] = useState(false);
 
   const match = detail?.match ?? seedMatch;
   const activeGame = detail?.activeGame ?? null;
   const currentGameNum = selectedGameNum ?? detail?.activeGameNumber ?? 1;
+  const isSpoilerLocked = Boolean(
+    noSpoiler &&
+      !spoilerRevealed &&
+      match &&
+      (match.state === 'completed' || match.state === 'inProgress')
+  );
 
   useEffect(() => {
     if (seedMatch?.id) {
       setTab('lanes');
+      setSpoilerRevealed(false);
     }
   }, [seedMatch?.id]);
 
@@ -414,6 +707,9 @@ export function LolDetailSheet({
       window.removeEventListener('keydown', onKey);
     };
   }, [seedMatch, onClose]);
+
+  const currentNavItem = detail?.gamesNav?.find((g) => g.number === currentGameNum);
+  const totalSlots = Math.max(match?.bestOf || 3, detail?.gamesNav?.length || 0);
 
   return (
     <AnimatePresence>
@@ -471,23 +767,71 @@ export function LolDetailSheet({
                 }}
               />
 
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="关闭详情"
-                className="absolute top-2 right-3 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 sm:top-3.5 sm:right-4 sm:h-9 sm:w-9 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              {/* Top Right Actions: Share + Anti-Spoiler Toggle + Close */}
+              <div className="absolute top-2 right-3 z-20 flex items-center gap-1.5 sm:top-3.5 sm:right-4">
+                {onShareLink && (
+                  <button
+                    type="button"
+                    onClick={onShareLink}
+                    title="复制本场对局链接"
+                    className="inline-flex h-8 items-center gap-1 rounded-full bg-zinc-100 px-2.5 text-xs font-bold text-zinc-600 transition hover:bg-zinc-200 hover:text-zinc-900 sm:h-9 sm:px-3 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:text-white"
+                  >
+                    {copiedShare ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        <span className="hidden sm:inline">已复制</span>
+                      </>
+                    ) : (
+                      <>
+                        <Share2 className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">分享</span>
+                      </>
+                    )}
+                  </button>
+                )}
 
-              <div className="relative flex items-center justify-center gap-1.5 px-9 text-xs font-semibold whitespace-nowrap text-zinc-500 sm:gap-2 sm:px-10 dark:text-zinc-400">
+                {noSpoiler && (match.state === 'completed' || match.state === 'inProgress') && (
+                  <button
+                    type="button"
+                    onClick={() => setSpoilerRevealed((v) => !v)}
+                    className={`inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs font-bold transition sm:h-9 sm:px-3 ${
+                      isSpoilerLocked
+                        ? 'bg-violet-500/15 text-violet-700 hover:bg-violet-500/25 dark:text-violet-300'
+                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                    }`}
+                  >
+                    {isSpoilerLocked ? (
+                      <>
+                        <Eye className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">揭晓大比分</span>
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">隐藏大比分</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="关闭详情"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 sm:h-9 sm:w-9 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="relative flex items-center justify-center gap-1.5 px-20 text-xs font-semibold whitespace-nowrap text-zinc-500 sm:gap-2 sm:px-28 dark:text-zinc-400">
                 <span className="shrink-0 rounded-lg bg-zinc-900 px-2 py-0.5 font-extrabold text-white sm:px-2.5 dark:bg-zinc-800 dark:text-zinc-100">
                   {match.leagueName}
                 </span>
                 {match.blockName && (
                   <>
                     <span>·</span>
-                    <span className="max-w-[120px] truncate sm:max-w-none">{match.blockName}</span>
+                    <span className="max-w-[100px] truncate sm:max-w-none">{match.blockName}</span>
                   </>
                 )}
                 <span>·</span>
@@ -514,27 +858,37 @@ export function LolDetailSheet({
                 </div>
 
                 <div className="flex flex-col items-center justify-center px-1">
-                  <div className="flex items-center gap-2.5 sm:gap-4">
-                    <RollingNumber
-                      value={match.teamA.gameWins}
-                      className="text-3xl font-black sm:text-5xl"
-                    />
-                    <span className="text-xl font-light text-zinc-300 sm:text-2xl dark:text-zinc-600">
-                      :
-                    </span>
-                    <RollingNumber
-                      value={match.teamB.gameWins}
-                      className="text-3xl font-black sm:text-5xl"
-                    />
-                  </div>
+                  {isSpoilerLocked ? (
+                    <div className="flex items-center gap-2.5 rounded-2xl bg-violet-500/10 px-4 py-1.5 text-2xl font-black tracking-widest text-violet-600 select-none sm:text-4xl dark:bg-violet-400/15 dark:text-violet-300">
+                      <span>••</span>
+                      <span className="text-lg font-light opacity-60">:</span>
+                      <span>••</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2.5 sm:gap-4">
+                      <RollingNumber
+                        value={match.teamA.gameWins}
+                        className="text-3xl font-black sm:text-5xl"
+                      />
+                      <span className="text-xl font-light text-zinc-300 sm:text-2xl dark:text-zinc-600">
+                        :
+                      </span>
+                      <RollingNumber
+                        value={match.teamB.gameWins}
+                        className="text-3xl font-black sm:text-5xl"
+                      />
+                    </div>
+                  )}
                   <span
                     className={`mt-1 text-[11px] font-bold whitespace-nowrap tabular-nums sm:mt-1.5 sm:text-xs ${
-                      match.state === 'inProgress'
+                      isSpoilerLocked
+                        ? 'text-violet-600 dark:text-violet-300'
+                        : match.state === 'inProgress'
                         ? 'text-emerald-600 dark:text-emerald-400'
                         : 'text-zinc-500 dark:text-zinc-400'
                     }`}
                   >
-                    {match.statusText}
+                    {isSpoilerLocked ? '防剧透模式 · 局数已隐藏' : match.statusText}
                   </span>
                 </div>
 
@@ -559,21 +913,26 @@ export function LolDetailSheet({
 
               {/* Game Number Switcher + Sub-View Tabs */}
               <div className="relative mt-3 flex flex-col gap-2 sm:mt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5">
-                {(detail?.gamesNav?.length ?? 0) > 0 && (
+                {totalSlots > 0 && (
                   <div className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto rounded-2xl bg-zinc-100 p-1 sm:w-auto dark:bg-zinc-800">
-                    {(detail?.gamesNav ?? []).map((g) => {
-                      const playable = g.state === 'completed' || g.state === 'inProgress';
-                      const active = currentGameNum === g.number;
+                    {Array.from({ length: totalSlots }).map((_, idx) => {
+                      const num = idx + 1;
+                      const nav = detail?.gamesNav?.find((g) => g.number === num);
+                      const realPlayable =
+                        nav?.state === 'completed' || nav?.state === 'inProgress';
+                      // When spoiler-locked, keep ALL BO3/BO5 tabs enabled so Game 4/5 never spoils sweeps!
+                      const clickable = isSpoilerLocked ? true : Boolean(realPlayable);
+                      const active = currentGameNum === num;
                       return (
                         <button
-                          key={g.gameId}
+                          key={`g-tab-${num}`}
                           type="button"
-                          disabled={!playable}
-                          onClick={() => onSelectGameNum(g.number)}
+                          disabled={!clickable}
+                          onClick={() => onSelectGameNum(num)}
                           className={`relative flex-1 rounded-xl px-2.5 py-1 text-center text-xs font-bold whitespace-nowrap transition-colors sm:flex-none sm:px-3.5 sm:py-1.5 sm:text-[13px] ${
                             active
                               ? 'text-zinc-900 dark:text-white'
-                              : playable
+                              : clickable
                               ? 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400'
                               : 'cursor-not-allowed text-zinc-300 dark:text-zinc-600'
                           }`}
@@ -585,7 +944,7 @@ export function LolDetailSheet({
                               className="absolute inset-0 rounded-xl bg-white shadow-2xs dark:bg-zinc-700"
                             />
                           )}
-                          <span className="relative z-10">第 {g.number} 局</span>
+                          <span className="relative z-10">第 {num} 局</span>
                         </button>
                       );
                     })}
@@ -595,7 +954,7 @@ export function LolDetailSheet({
                 <div className="grid w-full grid-cols-2 rounded-2xl bg-zinc-100 p-1 sm:inline-flex sm:w-auto dark:bg-zinc-800">
                   {[
                     { id: 'lanes' as const, label: '分路对位 & 出装', icon: Swords },
-                    { id: 'gold' as const, label: '经济走势 & 资源', icon: Activity },
+                    { id: 'gold' as const, label: '经济曲线 & 龙魂', icon: Activity },
                   ].map((item) => {
                     const Icon = item.icon;
                     const active = tab === item.id;
@@ -628,7 +987,7 @@ export function LolDetailSheet({
 
             {/* Body */}
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 md:p-6">
-              {loading && !activeGame ? (
+              {loading && !activeGame && currentNavItem?.state !== 'unneeded' ? (
                 <div className="space-y-3 py-4">
                   {Array.from({ length: 5 }).map((_, i) => (
                     <div
@@ -639,42 +998,94 @@ export function LolDetailSheet({
                 </div>
               ) : error && !activeGame ? (
                 <div className="py-12 text-center text-sm text-rose-500">{error}</div>
+              ) : currentNavItem?.state === 'unneeded' ? (
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-violet-300/60 bg-violet-500/[0.04] px-6 py-12 text-center dark:border-violet-500/25 dark:bg-violet-400/[0.05]">
+                  <EyeOff className="h-7 w-7 text-violet-500" />
+                  <p className="mt-2.5 text-sm font-bold text-zinc-800 dark:text-zinc-100">
+                    本场 BO{match.bestOf} 未进行至第 {currentGameNum} 局
+                  </p>
+                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                    系列赛已在前序对局决出胜负（防剧透模式默认不置灰决胜局标签）
+                  </p>
+                  <div className="mt-4 flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onSelectGameNum(1)}
+                      className="rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-bold text-white dark:bg-white dark:text-zinc-950"
+                    >
+                      返回第 1 局
+                    </button>
+                    {isSpoilerLocked && (
+                      <button
+                        type="button"
+                        onClick={() => setSpoilerRevealed(true)}
+                        className="rounded-full border border-violet-400/40 px-4 py-1.5 text-xs font-bold text-violet-700 dark:text-violet-300"
+                      >
+                        揭晓系列赛总比分
+                      </button>
+                    )}
+                  </div>
+                </div>
               ) : !activeGame ? (
                 <div className="py-12 text-center text-sm text-zinc-400">
                   该小局尚未开始或暂无官方实时帧数据
                 </div>
               ) : (
                 <div className="space-y-3.5 sm:space-y-4">
-                  {/* Blue vs Red Game Header Strip */}
-                  <div className="space-y-2 rounded-2xl bg-zinc-100/85 px-3.5 py-2.5 text-xs tabular-nums sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5 sm:space-y-0 sm:px-4 sm:py-3 sm:text-[13px] dark:bg-zinc-800/75">
-                    <div className="flex items-center justify-between gap-2 sm:justify-start sm:gap-3">
-                      <span className="rounded-lg bg-sky-500/15 px-2 py-0.5 text-xs font-extrabold whitespace-nowrap text-sky-700 sm:px-2.5 sm:py-1 dark:text-sky-300">
-                        蓝色方 · {activeGame.blueTeam.code}
-                      </span>
-                      <span className="font-extrabold whitespace-nowrap text-zinc-800 dark:text-zinc-100">
-                        {activeGame.blueTeam.totalKills} 击杀 ·{' '}
-                        {formatGoldK(activeGame.blueTeam.totalGold)}
-                      </span>
+                  {/* Blue vs Red Game Header Strip + Dragon Sequence */}
+                  <div className="space-y-2.5 rounded-2xl bg-zinc-100/85 px-3.5 py-3 text-xs tabular-nums sm:px-4 dark:bg-zinc-800/75">
+                    <div className="space-y-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5 sm:space-y-0 sm:text-[13px]">
+                      <div className="flex items-center justify-between gap-2 sm:justify-start sm:gap-3">
+                        <span className="rounded-lg bg-sky-500/15 px-2 py-0.5 text-xs font-extrabold whitespace-nowrap text-sky-700 sm:px-2.5 sm:py-1 dark:text-sky-300">
+                          蓝色方 · {activeGame.blueTeam.code}
+                        </span>
+                        <span className="font-extrabold whitespace-nowrap text-zinc-800 dark:text-zinc-100">
+                          {activeGame.blueTeam.totalKills} 击杀 ·{' '}
+                          {formatGoldK(activeGame.blueTeam.totalGold)}
+                        </span>
+                      </div>
+
+                      <div className="border-y border-zinc-200/70 py-1 text-center text-[11px] font-bold text-zinc-500 sm:border-y-0 sm:py-0 sm:text-xs dark:border-zinc-700/70 dark:text-zinc-400">
+                        游戏时长 {activeGame.durationText}
+                        {activeGame.patchVersion ? ` · 版本 v${activeGame.patchVersion}` : ''}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 sm:justify-end sm:gap-3">
+                        <span className="font-extrabold whitespace-nowrap text-zinc-800 dark:text-zinc-100">
+                          {formatGoldK(activeGame.redTeam.totalGold)} ·{' '}
+                          {activeGame.redTeam.totalKills} 击杀
+                        </span>
+                        <span className="rounded-lg bg-rose-500/15 px-2 py-0.5 text-xs font-extrabold whitespace-nowrap text-rose-700 sm:px-2.5 sm:py-1 dark:text-rose-300">
+                          红色方 · {activeGame.redTeam.code}
+                        </span>
+                      </div>
                     </div>
 
-                    <div className="border-y border-zinc-200/70 py-1 text-center text-[11px] font-bold text-zinc-500 sm:border-y-0 sm:py-0 sm:text-xs dark:border-zinc-700/70 dark:text-zinc-400">
-                      游戏时长 {activeGame.durationText}
-                      {activeGame.patchVersion ? ` · 版本 v${activeGame.patchVersion}` : ''}
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 sm:justify-end sm:gap-3">
-                      <span className="font-extrabold whitespace-nowrap text-zinc-800 dark:text-zinc-100">
-                        {formatGoldK(activeGame.redTeam.totalGold)} ·{' '}
-                        {activeGame.redTeam.totalKills} 击杀
-                      </span>
-                      <span className="rounded-lg bg-rose-500/15 px-2 py-0.5 text-xs font-extrabold whitespace-nowrap text-rose-700 sm:px-2.5 sm:py-1 dark:text-rose-300">
-                        红色方 · {activeGame.redTeam.code}
-                      </span>
-                    </div>
+                    {/* Elemental Dragon Souls Strip */}
+                    {(activeGame.blueTeam.dragons.length > 0 ||
+                      activeGame.redTeam.dragons.length > 0) && (
+                      <div className="flex flex-col gap-1.5 border-t border-zinc-200/65 pt-2 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-700/65">
+                        <DragonSoulPills
+                          dragons={activeGame.blueTeam.dragons}
+                          align="left"
+                        />
+                        <span className="hidden text-[11px] font-semibold text-zinc-400 sm:inline">
+                          元素亚龙控制序列
+                        </span>
+                        <DragonSoulPills
+                          dragons={activeGame.redTeam.dragons}
+                          align="right"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {tab === 'lanes' ? (
                     <div className="space-y-3">
+                      <div className="flex items-center justify-between px-1 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                        <span>蓝色方五路选手</span>
+                        <span>悬停或轻触装备图标查看中文属性与造价</span>
+                      </div>
                       {activeGame.blueTeam.players.map((bp, idx) => {
                         const rp = activeGame.redTeam.players[idx];
                         if (!rp) return null;
@@ -696,7 +1107,7 @@ export function LolDetailSheet({
                           </span>
                           <span className="inline-flex items-center gap-1 text-xs font-bold text-zinc-500 sm:gap-1.5 dark:text-zinc-400">
                             <Shield className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-                            资源控制对比
+                            峡谷战略资源控制对比
                           </span>
                           <span className="text-rose-600 dark:text-rose-400">
                             {activeGame.redTeam.code}（红方）

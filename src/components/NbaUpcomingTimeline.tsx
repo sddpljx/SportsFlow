@@ -8,11 +8,16 @@ import {
   History,
   Loader2,
 } from 'lucide-react';
-import type { NormalizedGame, PlayerCardSeed } from '../types/nba';
+import type {
+  NbaTeamHubSeed,
+  NormalizedGame,
+  PlayerCardSeed,
+} from '../types/nba';
 import type { FavoriteTeam } from '../types/user';
 import type { HistoryDateBlock } from '../hooks/useNbaData';
 import { formatBeijingDateMeta } from './DateStrip';
 import { GameCard } from './GameCard';
+import { NbaDailyPerformers } from './NbaDailyPerformers';
 
 interface UpcomingGroupView {
   date: string;
@@ -44,6 +49,7 @@ interface NbaUpcomingTimelineProps {
   isFavoriteTeam: (abbr: string) => boolean;
   onToggleFavorite: (team: FavoriteTeam) => void;
   onInspectPlayer: (seed: PlayerCardSeed) => void;
+  onInspectTeam?: (seed: NbaTeamHubSeed) => void;
 }
 
 const WHEEL_OVERSCROLL_THRESHOLD = 105;
@@ -70,6 +76,7 @@ export function NbaUpcomingTimeline({
   isFavoriteTeam,
   onToggleFavorite,
   onInspectPlayer,
+  onInspectTeam,
 }: NbaUpcomingTimelineProps) {
   const [pullRatio, setPullRatio] = useState<number>(0);
   const [showJumpToUpcoming, setShowJumpToUpcoming] = useState<boolean>(false);
@@ -374,9 +381,19 @@ export function NbaUpcomingTimeline({
                   isFavoriteTeam={isFavoriteTeam}
                   onToggleFavorite={onToggleFavorite}
                   onInspectPlayer={onInspectPlayer}
+                  onInspectTeam={onInspectTeam}
                 />
               ))}
             </div>
+          )}
+          {grp.items.length > 0 && !noSpoiler && (
+            <NbaDailyPerformers
+              games={grp.items}
+              title={`${grp.meta.monthDay} 当日高光球星`}
+              noSpoiler={noSpoiler}
+              onInspectPlayer={onInspectPlayer}
+              onSelectGame={onSelectGame}
+            />
           )}
         </section>
       ))}
@@ -439,9 +456,19 @@ export function NbaUpcomingTimeline({
                     isFavoriteTeam={isFavoriteTeam}
                     onToggleFavorite={onToggleFavorite}
                     onInspectPlayer={onInspectPlayer}
+                    onInspectTeam={onInspectTeam}
                   />
                 ))}
               </div>
+              {!noSpoiler && (
+                <NbaDailyPerformers
+                  games={liveList}
+                  title="实时在场高光球星"
+                  noSpoiler={noSpoiler}
+                  onInspectPlayer={onInspectPlayer}
+                  onSelectGame={onSelectGame}
+                />
+              )}
             </section>
           )}
 
@@ -474,6 +501,7 @@ export function NbaUpcomingTimeline({
                     isFavoriteTeam={isFavoriteTeam}
                     onToggleFavorite={onToggleFavorite}
                     onInspectPlayer={onInspectPlayer}
+                    onInspectTeam={onInspectTeam}
                   />
                 ))}
               </div>

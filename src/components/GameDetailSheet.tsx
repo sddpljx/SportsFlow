@@ -14,9 +14,14 @@ import {
   Eye,
   EyeOff,
   Award,
+  Share2,
+  Check,
+  Flame,
 } from 'lucide-react';
 import type {
+  BoxscorePeriodKey,
   GameDetailResponse,
+  NbaTeamHubSeed,
   NormalizedGame,
   PlayerCardSeed,
   PlayerStatLine,
@@ -55,6 +60,9 @@ interface GameDetailSheetProps {
   openNonce?: number;
   onClose: () => void;
   onInspectPlayer?: (seed: PlayerCardSeed) => void;
+  onInspectTeam?: (seed: NbaTeamHubSeed) => void;
+  onShareLink?: () => void;
+  copiedShare?: boolean;
 }
 
 function useIsMobile() {
@@ -689,6 +697,9 @@ export function GameDetailSheet({
   openNonce = 0,
   onClose,
   onInspectPlayer,
+  onInspectTeam,
+  onShareLink,
+  copiedShare = false,
 }: GameDetailSheetProps) {
   const isMobile = useIsMobile();
   const dragControls = useDragControls();
@@ -702,6 +713,7 @@ export function GameDetailSheet({
   const [preSection, setPreSection] = useState<PregameFocusSection>('all');
   const [spoilerRevealed, setSpoilerRevealed] = useState<boolean>(false);
   const [teamSide, setTeamSide] = useState<'away' | 'home'>('away');
+  const [boxPeriod, setBoxPeriod] = useState<BoxscorePeriodKey>('all');
   const [flowMode, setFlowMode] = useState<'lead' | 'winprob'>('lead');
   const [radarFocus, setRadarFocus] = useState<{
     id: string;
@@ -733,6 +745,7 @@ export function GameDetailSheet({
       setPreSection('all');
       setSpoilerRevealed(false);
       setTeamSide('away');
+      setBoxPeriod('all');
       setFlowMode('lead');
       setRadarFocus(null);
       setReplaySnap(null);
@@ -828,16 +841,43 @@ export function GameDetailSheet({
                 }}
               />
 
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="关闭详情"
-                className="absolute top-2 right-3 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 sm:top-3.5 sm:right-4 sm:h-9 sm:w-9 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="absolute top-2 right-3 z-20 flex items-center gap-1.5 sm:top-3.5 sm:right-4">
+                {onShareLink && (
+                  <button
+                    type="button"
+                    onClick={onShareLink}
+                    title="复制本场战报链接"
+                    className="inline-flex h-8 items-center gap-1 rounded-full bg-zinc-100 px-2.5 text-xs font-bold text-zinc-600 transition hover:bg-zinc-200 hover:text-zinc-900 sm:h-9 sm:px-3 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
+                  >
+                    {copiedShare ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        <span className="hidden sm:inline">已复制</span>
+                      </>
+                    ) : (
+                      <>
+                        <Share2 className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">分享</span>
+                      </>
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="关闭详情"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 sm:h-9 sm:w-9 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
 
-              <div className="relative flex flex-wrap items-center justify-center gap-1.5 px-9 text-xs font-semibold text-zinc-500 sm:gap-2 sm:px-10 dark:text-zinc-400">
+              <div className="relative flex flex-wrap items-center justify-center gap-1.5 px-16 text-xs font-semibold text-zinc-500 sm:gap-2 sm:px-24 dark:text-zinc-400">
+                {game.tournamentNote && (
+                  <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-extrabold whitespace-nowrap text-amber-700 ring-1 ring-amber-500/30 dark:text-amber-300">
+                    {game.tournamentNote}
+                  </span>
+                )}
                 {activeReplay ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 font-bold whitespace-nowrap text-amber-700 tabular-nums sm:px-3 sm:py-1 dark:bg-amber-400/16 dark:text-amber-300">
                     <span
@@ -916,10 +956,24 @@ export function GameDetailSheet({
 
               <div className="relative mt-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:mt-3.5 sm:grid-cols-3">
                 {/* Away */}
-                <div className="flex min-w-0 flex-col items-center text-center">
+                <div
+                  onClick={() =>
+                    onInspectTeam?.({
+                      id: game.away.id,
+                      abbr: game.away.abbr,
+                      nameCn: game.away.fullNameCn,
+                      logo: game.away.logo,
+                      color: game.away.color,
+                    })
+                  }
+                  title={onInspectTeam ? `查看 ${game.away.fullNameCn} 球队主页` : undefined}
+                  className={`flex min-w-0 flex-col items-center text-center ${
+                    onInspectTeam ? 'group/tm cursor-pointer' : ''
+                  }`}
+                >
                   <div
                     style={{ backgroundColor: `${game.away.color}12` }}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-zinc-200/70 p-1.5 sm:h-14 sm:w-14 sm:p-2 md:h-16 md:w-16 dark:border-zinc-700/70 dark:bg-zinc-800/80"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-zinc-200/70 p-1.5 transition group-hover/tm:scale-105 sm:h-14 sm:w-14 sm:p-2 md:h-16 md:w-16 dark:border-zinc-700/70 dark:bg-zinc-800/80"
                   >
                     <img
                       src={game.away.logo}
@@ -927,7 +981,7 @@ export function GameDetailSheet({
                       className="h-full w-full object-contain"
                     />
                   </div>
-                  <span className="mt-1.5 max-w-full truncate text-[13px] font-extrabold text-zinc-900 sm:mt-2 sm:text-base dark:text-white">
+                  <span className="mt-1.5 max-w-full truncate text-[13px] font-extrabold text-zinc-900 group-hover/tm:underline sm:mt-2 sm:text-base dark:text-white">
                     {game.away.fullNameCn}
                   </span>
                   <span className="mt-0.5 max-w-full truncate text-[11px] font-medium whitespace-nowrap text-zinc-500 tabular-nums sm:text-xs dark:text-zinc-400">
@@ -1009,10 +1063,24 @@ export function GameDetailSheet({
                 </div>
 
                 {/* Home */}
-                <div className="flex min-w-0 flex-col items-center text-center">
+                <div
+                  onClick={() =>
+                    onInspectTeam?.({
+                      id: game.home.id,
+                      abbr: game.home.abbr,
+                      nameCn: game.home.fullNameCn,
+                      logo: game.home.logo,
+                      color: game.home.color,
+                    })
+                  }
+                  title={onInspectTeam ? `查看 ${game.home.fullNameCn} 球队主页` : undefined}
+                  className={`flex min-w-0 flex-col items-center text-center ${
+                    onInspectTeam ? 'group/tm cursor-pointer' : ''
+                  }`}
+                >
                   <div
                     style={{ backgroundColor: `${game.home.color}12` }}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-zinc-200/70 p-1.5 sm:h-14 sm:w-14 sm:p-2 md:h-16 md:w-16 dark:border-zinc-700/70 dark:bg-zinc-800/80"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-zinc-200/70 p-1.5 transition group-hover/tm:scale-105 sm:h-14 sm:w-14 sm:p-2 md:h-16 md:w-16 dark:border-zinc-700/70 dark:bg-zinc-800/80"
                   >
                     <img
                       src={game.home.logo}
@@ -1020,7 +1088,7 @@ export function GameDetailSheet({
                       className="h-full w-full object-contain"
                     />
                   </div>
-                  <span className="mt-1.5 max-w-full truncate text-[13px] font-extrabold text-zinc-900 sm:mt-2 sm:text-base dark:text-white">
+                  <span className="mt-1.5 max-w-full truncate text-[13px] font-extrabold text-zinc-900 group-hover/tm:underline sm:mt-2 sm:text-base dark:text-white">
                     {game.home.fullNameCn}
                   </span>
                   <span className="mt-0.5 max-w-full truncate text-[11px] font-medium whitespace-nowrap text-zinc-500 tabular-nums sm:text-xs dark:text-zinc-400">
@@ -1403,24 +1471,85 @@ export function GameDetailSheet({
                       })}
                     </div>
 
+                    {/* Quarter & Clutch Time Boxscore Filter Pills */}
+                    {detail.periodSplits && Object.keys(detail.periodSplits).length > 0 && (
+                      <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                        {(
+                          [
+                            { id: 'all' as const, label: '全场总计' },
+                            { id: 'q1' as const, label: 'Q1 首节' },
+                            { id: 'q2' as const, label: 'Q2 次节' },
+                            { id: 'q3' as const, label: 'Q3 第三节' },
+                            { id: 'q4' as const, label: 'Q4 末节' },
+                            ...(detail.periodSplits.ot
+                              ? [{ id: 'ot' as const, label: 'OT 加时' }]
+                              : []),
+                            ...(detail.periodSplits.clutch
+                              ? [{ id: 'clutch' as const, label: '关键时刻 Clutch', isClutch: true }]
+                              : []),
+                          ] as { id: BoxscorePeriodKey; label: string; isClutch?: boolean }[]
+                        )
+                          .filter((p) => p.id === 'all' || Boolean(detail.periodSplits?.[p.id]))
+                          .map((p) => {
+                            const active = boxPeriod === p.id;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => setBoxPeriod(p.id)}
+                                title={
+                                  p.isClutch
+                                    ? '官方关键时刻定义：第4节或加时最后5分钟、分差5分以内回合'
+                                    : undefined
+                                }
+                                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold whitespace-nowrap transition ${
+                                  active
+                                    ? p.isClutch
+                                      ? 'bg-gradient-to-r from-amber-500 to-rose-500 text-white shadow-2xs'
+                                      : 'bg-zinc-900 text-white shadow-2xs dark:bg-zinc-100 dark:text-zinc-950'
+                                    : p.isClutch
+                                    ? 'bg-amber-500/12 text-amber-700 ring-1 ring-amber-500/30 hover:bg-amber-500/20 dark:text-amber-300'
+                                    : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:text-white'
+                                }`}
+                              >
+                                {p.isClutch && <Flame className="h-3 w-3 shrink-0" />}
+                                <span>{p.label}</span>
+                              </button>
+                            );
+                          })}
+                      </div>
+                    )}
+
                     <PlayerTable
                       players={
-                        teamSide === 'away'
-                          ? detail.boxscore.away.players
-                          : detail.boxscore.home.players
+                        boxPeriod === 'all'
+                          ? teamSide === 'away'
+                            ? detail.boxscore.away.players
+                            : detail.boxscore.home.players
+                          : teamSide === 'away'
+                          ? detail.periodSplits?.[boxPeriod]?.away.players ?? []
+                          : detail.periodSplits?.[boxPeriod]?.home.players ?? []
                       }
                       totals={
-                        teamSide === 'away'
-                          ? detail.boxscore.away.totals
-                          : detail.boxscore.home.totals
+                        boxPeriod === 'all'
+                          ? teamSide === 'away'
+                            ? detail.boxscore.away.totals
+                            : detail.boxscore.home.totals
+                          : teamSide === 'away'
+                          ? detail.periodSplits?.[boxPeriod]?.away.totals ?? {}
+                          : detail.periodSplits?.[boxPeriod]?.home.totals ?? {}
                       }
                       team={teamSide === 'away' ? game.away : game.home}
                       side={teamSide}
                       onInspectPlayer={onInspectPlayer}
-                      onComparePlayer={(id, s) => {
-                        setRadarFocus({ id, side: s });
-                        setTab('radar');
-                      }}
+                      onComparePlayer={
+                        boxPeriod === 'all'
+                          ? (id, s) => {
+                              setRadarFocus({ id, side: s });
+                              setTab('radar');
+                            }
+                          : undefined
+                      }
                     />
                   </div>
                 ) : tab === 'shots' ? (
