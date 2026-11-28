@@ -69,6 +69,7 @@ export function AuthModal({
   };
 
   const nbaFavs = favorites.filter((f) => f.sport === 'nba');
+  const soccerFavs = favorites.filter((f) => f.sport === 'soccer');
   const lolFavs = favorites.filter((f) => f.sport === 'lol');
 
   return (
@@ -276,6 +277,39 @@ export function AuthModal({
                           {nbaFavs.map((f) => (
                             <span
                               key={`nba-${f.teamKey}`}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 py-1 pr-2 pl-2.5 text-xs font-medium text-zinc-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                            >
+                              {f.teamLogo && (
+                                <img
+                                  src={f.teamLogo}
+                                  alt={f.teamName}
+                                  className="h-4 w-4 object-contain"
+                                />
+                              )}
+                              <span>{f.teamName}</span>
+                              <button
+                                type="button"
+                                onClick={() => onToggleFavorite(f)}
+                                title="取消关注"
+                                className="ml-0.5 rounded-full p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-rose-500 dark:hover:bg-zinc-700"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {soccerFavs.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-bold text-zinc-400 uppercase">
+                          足球俱乐部 ({soccerFavs.length})
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {soccerFavs.map((f) => (
+                            <span
+                              key={`soccer-${f.teamKey}`}
                               className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 py-1 pr-2 pl-2.5 text-xs font-medium text-zinc-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
                             >
                               {f.teamLogo && (

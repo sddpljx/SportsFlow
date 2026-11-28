@@ -199,7 +199,10 @@ function getUserFavorites(userId: string): FavoriteTeam[] {
 
 function sanitizeFavoriteInput(raw: any): FavoriteTeam | null {
   if (!raw || typeof raw !== 'object') return null;
-  const sport = raw.sport === 'nba' || raw.sport === 'lol' ? (raw.sport as SportType) : null;
+  const sport =
+    raw.sport === 'nba' || raw.sport === 'lol' || raw.sport === 'soccer'
+      ? (raw.sport as SportType)
+      : null;
   const teamKey = String(raw.teamKey || '')
     .trim()
     .toUpperCase();

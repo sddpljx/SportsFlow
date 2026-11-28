@@ -13,7 +13,7 @@ function readGuestFavorites(): FavoriteTeam[] {
     return parsed.filter(
       (x) =>
         x &&
-        (x.sport === 'nba' || x.sport === 'lol') &&
+        (x.sport === 'nba' || x.sport === 'lol' || x.sport === 'soccer') &&
         typeof x.teamKey === 'string' &&
         x.teamKey.length > 0
     );

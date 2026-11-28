@@ -1,4 +1,4 @@
-export type SportType = 'nba' | 'lol';
+export type SportType = 'nba' | 'lol' | 'soccer';
 
 export interface FavoriteTeam {
   sport: SportType;

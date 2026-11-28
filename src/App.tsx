@@ -25,6 +25,14 @@ import type {
   LolMatchDetailResponse,
   LolRegionFilter,
 } from './types/lol';
+import type {
+  NormalizedSoccerMatch,
+  SoccerGameState,
+  SoccerLeagueFilter,
+  SoccerLeagueKey,
+  SoccerMatchDetailResponse,
+  SoccerTeamHubSeed,
+} from './types/soccer';
 import {
   addDays,
   getBeijingToday,
@@ -39,6 +47,12 @@ import {
   useLolSchedule,
   useLolStandings,
 } from './hooks/useLolData';
+import {
+  useSoccerMatchDetail,
+  useSoccerScoreboard,
+  useSoccerStandings,
+  useSoccerTimelineHistory,
+} from './hooks/useSoccerData';
 import { useUserFavorites } from './hooks/useUserFavorites';
 import { AuthModal } from './components/AuthModal';
 import { DateStrip, formatBeijingDateMeta } from './components/DateStrip';
@@ -53,16 +67,33 @@ import { LolRegionStrip } from './components/LolRegionStrip';
 import { LolMatchCard } from './components/LolMatchCard';
 import { LolDetailSheet } from './components/LolDetailSheet';
 import { LolStandingsView } from './components/LolStandingsView';
+import { SoccerLeagueStrip } from './components/SoccerLeagueStrip';
+import { SoccerMatchCard } from './components/SoccerMatchCard';
+import { SoccerDetailSheet } from './components/SoccerDetailSheet';
+import { SoccerStandingsView } from './components/SoccerStandingsView';
+import { SoccerTeamSheet } from './components/SoccerTeamSheet';
 
-type SportMode = 'nba' | 'lol';
+type SportMode = 'nba' | 'soccer' | 'lol';
 type LolStatusFilter = 'all' | 'upcoming' | 'completed';
+
+const VALID_SOCCER_LEAGUES = new Set<SoccerLeagueKey>([
+  'ucl',
+  'epl',
+  'laliga',
+  'seriea',
+  'bundesliga',
+  'ligue1',
+]);
 
 interface InitialUrlState {
   sport: SportMode;
   view: 'scores' | 'standings';
   date: string | null;
   region: LolRegionFilter;
+  soccerLeague: SoccerLeagueFilter;
   nbaGameId: string | null;
+  soccerMatchId: string | null;
+  soccerClubId: string | null;
   lolMatchId: string | null;
   lolGameNum: number | undefined;
   nbaTeamAbbr: string | null;
@@ -75,7 +106,10 @@ function parseInitialUrl(): InitialUrlState {
       view: 'scores',
       date: null,
       region: 'all',
+      soccerLeague: 'all',
       nbaGameId: null,
+      soccerMatchId: null,
+      soccerClubId: null,
       lolMatchId: null,
       lolGameNum: undefined,
       nbaTeamAbbr: null,
@@ -84,29 +118,51 @@ function parseInitialUrl(): InitialUrlState {
   const sp = new URLSearchParams(window.location.search);
   const rawSport = sp.get('sport');
   const matchParam = sp.get('match');
+  const clubParam = sp.get('club');
   const sport: SportMode =
-    rawSport === 'lol' || (!rawSport && matchParam) ? 'lol' : 'nba';
+    rawSport === 'soccer' || (!rawSport && clubParam)
+      ? 'soccer'
+      : rawSport === 'lol' || (!rawSport && matchParam)
+      ? 'lol'
+      : 'nba';
+
   const view = sp.get('view') === 'standings' ? 'standings' : 'scores';
   const rawDate = sp.get('date');
   const date = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
+
   const rawRegion = sp.get('region');
   const region: LolRegionFilter =
     rawRegion === 'lpl' || rawRegion === 'lck' || rawRegion === 'intl'
       ? rawRegion
       : 'all';
-  const nbaGameId = sp.get('game') || null;
+
+  const rawLg = sp.get('league');
+  const soccerLeague: SoccerLeagueFilter =
+    rawLg && VALID_SOCCER_LEAGUES.has(rawLg as SoccerLeagueKey)
+      ? (rawLg as SoccerLeagueKey)
+      : 'all';
+
+  const gameParam = sp.get('game') || null;
+  const nbaGameId = sport === 'nba' ? gameParam : null;
+  const soccerMatchId = sport === 'soccer' ? gameParam : null;
+  const soccerClubId = clubParam && /^\d+$/.test(clubParam) ? clubParam : null;
+
   const lolMatchId = matchParam || null;
   const gNum = Number(sp.get('g'));
   const lolGameNum = Number.isFinite(gNum) && gNum >= 1 && gNum <= 5 ? gNum : undefined;
   const rawTeam = sp.get('team');
-  const nbaTeamAbbr = rawTeam ? rawTeam.trim().toUpperCase() : null;
+  const nbaTeamAbbr =
+    sport === 'nba' && rawTeam ? rawTeam.trim().toUpperCase() : null;
 
   return {
     sport,
     view,
     date,
     region,
+    soccerLeague,
     nbaGameId,
+    soccerMatchId,
+    soccerClubId,
     lolMatchId,
     lolGameNum,
     nbaTeamAbbr,
@@ -153,6 +209,50 @@ function makePlaceholderNbaGame(id: string): NormalizedGame {
       linescores: [],
       topPerformers: [],
     },
+  };
+}
+
+function makePlaceholderSoccerMatch(id: string): NormalizedSoccerMatch {
+  return {
+    id,
+    leagueKey: 'ucl',
+    leagueSlug: 'uefa.champions',
+    leagueNameCn: '欧洲足球赛事',
+    leagueShortCn: '足球',
+    startTimeIso: new Date().toISOString(),
+    beijingDate: '',
+    beijingTime: '',
+    state: 'post',
+    statusText: '加载中...',
+    period: 2,
+    displayClock: '',
+    home: {
+      id: '',
+      abbr: 'HOM',
+      nameCn: '主队',
+      fullNameCn: '加载中',
+      nameEn: 'Home',
+      logo: '',
+      color: '#3b82f6',
+      record: '',
+      score: null,
+      winner: false,
+      redCards: 0,
+    },
+    away: {
+      id: '',
+      abbr: 'AWY',
+      nameCn: '客队',
+      fullNameCn: '加载中',
+      nameEn: 'Away',
+      logo: '',
+      color: '#ef4444',
+      record: '',
+      score: null,
+      winner: false,
+      redCards: 0,
+    },
+    goals: [],
   };
 }
 
@@ -209,8 +309,12 @@ export function App() {
     }
   }, [noSpoiler]);
 
-  // NBA State (null = default Upcoming Games Stream; YYYY-MM-DD = Date Filter)
-  const [selectedDate, setSelectedDate] = useState<string | null>(initUrl.date);
+  // ==========================================================
+  // NBA State
+  // ==========================================================
+  const [selectedDate, setSelectedDate] = useState<string | null>(
+    initUrl.sport === 'nba' ? initUrl.date : null
+  );
   const [selectedNbaGame, setSelectedNbaGame] = useState<NormalizedGame | null>(() =>
     initUrl.nbaGameId ? makePlaceholderNbaGame(initUrl.nbaGameId) : null
   );
@@ -244,7 +348,38 @@ export function App() {
     [noSpoiler]
   );
 
+  // ==========================================================
+  // Football (UCL & Top 5 European Leagues) State
+  // ==========================================================
+  const [soccerLeague, setSoccerLeague] = useState<SoccerLeagueFilter>(
+    initUrl.soccerLeague
+  );
+  const [soccerStandingsLeague, setSoccerStandingsLeague] =
+    useState<SoccerLeagueKey>(
+      initUrl.soccerLeague !== 'all' ? initUrl.soccerLeague : 'ucl'
+    );
+  const [soccerDate, setSoccerDate] = useState<string | null>(
+    initUrl.sport === 'soccer' ? initUrl.date : null
+  );
+  const [selectedSoccerMatch, setSelectedSoccerMatch] =
+    useState<NormalizedSoccerMatch | null>(() =>
+      initUrl.soccerMatchId ? makePlaceholderSoccerMatch(initUrl.soccerMatchId) : null
+    );
+  const [inspectedSoccerClub, setInspectedSoccerClub] =
+    useState<SoccerTeamHubSeed | null>(() =>
+      initUrl.soccerClubId ? { id: initUrl.soccerClubId } : null
+    );
+
+  const handleSelectSoccerLeague = useCallback((lg: SoccerLeagueFilter) => {
+    setSoccerLeague(lg);
+    if (lg !== 'all') {
+      setSoccerStandingsLeague(lg);
+    }
+  }, []);
+
+  // ==========================================================
   // LOL State
+  // ==========================================================
   const [lolRegion, setLolRegion] = useState<LolRegionFilter>(initUrl.region);
   const [lolStatusFilter, setLolStatusFilter] = useState<LolStatusFilter>('all');
   const [selectedLolMatch, setSelectedLolMatch] = useState<LolMatchCardData | null>(() =>
@@ -256,7 +391,6 @@ export function App() {
 
   const openLolMatchDetail = useCallback(
     (chosen: LolMatchCardData, explicitGameNum?: number) => {
-      // When anti-spoiler is ON, always open at Game 1 so total games played is never spoiled!
       const startGame =
         explicitGameNum ??
         (noSpoiler && (chosen.state === 'completed' || chosen.state === 'inProgress')
@@ -279,7 +413,7 @@ export function App() {
   }, [dark]);
 
   // ==========================================================
-  // Auth & Dual-Track Favorite Teams State
+  // Auth & Tri-Sport Favorite Teams State
   // ==========================================================
   const {
     user,
@@ -293,6 +427,10 @@ export function App() {
 
   const isFavoriteNba = useCallback(
     (abbr: string) => isFavorite('nba', abbr),
+    [isFavorite]
+  );
+  const isFavoriteSoccer = useCallback(
+    (clubId: string) => isFavorite('soccer', clubId),
     [isFavorite]
   );
   const isFavoriteLol = useCallback(
@@ -312,7 +450,7 @@ export function App() {
   }, [activeFavCount, onlyFavorites]);
 
   // ==========================================================
-  // NBA Data Hooks (paused cleanly when sport === 'lol')
+  // NBA Data Hooks
   // ==========================================================
   const {
     detail: nbaDetail,
@@ -428,7 +566,102 @@ export function App() {
   );
 
   // ==========================================================
-  // LOL Data Hooks (paused cleanly when sport === 'nba')
+  // Football Data Hooks
+  // ==========================================================
+  const {
+    detail: soccerDetail,
+    setDetail: setSoccerDetail,
+    loading: soccerDetailLoading,
+    error: soccerDetailError,
+  } = useSoccerMatchDetail(
+    sport === 'soccer' ? selectedSoccerMatch?.id ?? null : null,
+    simulate
+  );
+
+  useEffect(() => {
+    if (soccerDetail?.match && selectedSoccerMatch?.id === soccerDetail.match.id) {
+      setSelectedSoccerMatch(soccerDetail.match);
+    }
+  }, [soccerDetail, selectedSoccerMatch?.id]);
+
+  const handleLiveSoccerDetail = useCallback(
+    (incoming: SoccerMatchDetailResponse) => {
+      setSoccerDetail(incoming);
+      setSelectedSoccerMatch(incoming.match);
+    },
+    [setSoccerDetail]
+  );
+
+  const {
+    data: soccerBoard,
+    upcomingData: soccerUpcoming,
+    loading: soccerLoading,
+    error: soccerError,
+    lastPulseAt: soccerPulse,
+    manualRefresh: refreshSoccer,
+  } = useSoccerScoreboard(
+    sport === 'soccer',
+    soccerLeague,
+    soccerDate,
+    simulate,
+    selectedSoccerMatch?.id ?? null,
+    handleLiveSoccerDetail
+  );
+
+  useEffect(() => {
+    if (!selectedSoccerMatch) return;
+    if (soccerDate !== null && soccerBoard) {
+      const updated = soccerBoard.matches.find((m) => m.id === selectedSoccerMatch.id);
+      if (updated) setSelectedSoccerMatch(updated);
+    } else if (soccerDate === null && soccerUpcoming) {
+      const all = [
+        ...soccerUpcoming.liveMatches,
+        ...soccerUpcoming.upcomingGroups.flatMap((g) => g.matches),
+        ...soccerUpcoming.recentCompletedMatches,
+      ];
+      const updated = all.find((m) => m.id === selectedSoccerMatch.id);
+      if (updated) setSelectedSoccerMatch(updated);
+    }
+  }, [soccerDate, soccerBoard, soccerUpcoming, selectedSoccerMatch?.id]);
+
+  const {
+    historyBlocks: soccerHistoryBlocks,
+    loadingHistory: soccerHistoryLoading,
+    hasMoreHistory: soccerHasMoreHistory,
+    loadPreviousMatchday: loadPreviousSoccerMatchday,
+    clearHistory: clearSoccerHistory,
+  } = useSoccerTimelineHistory(
+    sport === 'soccer' && view === 'scores' && soccerDate === null,
+    soccerLeague,
+    soccerUpcoming?.recentCompletedDate ?? null,
+    todayBeijing
+  );
+
+  const openSoccerMatchById = useCallback(
+    (matchId: string) => {
+      const known = [
+        ...(soccerBoard?.matches ?? []),
+        ...(soccerUpcoming?.liveMatches ?? []),
+        ...(soccerUpcoming?.upcomingGroups.flatMap((g) => g.matches) ?? []),
+        ...(soccerUpcoming?.recentCompletedMatches ?? []),
+      ].find((m) => m.id === matchId);
+      setInspectedSoccerClub(null);
+      setSelectedSoccerMatch(known ?? makePlaceholderSoccerMatch(matchId));
+    },
+    [soccerBoard, soccerUpcoming]
+  );
+
+  const {
+    data: soccerStandings,
+    loading: soccerStandingsLoading,
+    error: soccerStandingsError,
+  } = useSoccerStandings(
+    sport === 'soccer' && view === 'standings',
+    soccerStandingsLeague
+  );
+
+  // ==========================================================
+  // LOL Data Hooks
   // ==========================================================
   const {
     detail: lolDetail,
@@ -498,6 +731,12 @@ export function App() {
       if (selectedDate) nextSp.set('date', selectedDate);
       if (selectedNbaGame?.id) nextSp.set('game', selectedNbaGame.id);
       else if (inspectedNbaTeam?.abbr) nextSp.set('team', inspectedNbaTeam.abbr);
+    } else if (sport === 'soccer') {
+      const activeLg = view === 'standings' ? soccerStandingsLeague : soccerLeague;
+      if (activeLg !== 'all') nextSp.set('league', activeLg);
+      if (view === 'scores' && soccerDate) nextSp.set('date', soccerDate);
+      if (selectedSoccerMatch?.id) nextSp.set('game', selectedSoccerMatch.id);
+      else if (inspectedSoccerClub?.id) nextSp.set('club', inspectedSoccerClub.id);
     } else {
       if (lolRegion !== 'all') nextSp.set('region', lolRegion);
       if (selectedLolMatch?.id) {
@@ -518,6 +757,11 @@ export function App() {
     selectedDate,
     selectedNbaGame?.id,
     inspectedNbaTeam?.abbr,
+    soccerLeague,
+    soccerStandingsLeague,
+    soccerDate,
+    selectedSoccerMatch?.id,
+    inspectedSoccerClub?.id,
     lolRegion,
     selectedLolMatch?.id,
     selectedLolGameNum,
@@ -530,7 +774,6 @@ export function App() {
       setCopiedShare(true);
       window.setTimeout(() => setCopiedShare(false), 2000);
     } catch {
-      // Fallback for non-HTTPS clipboard contexts
       setCopiedShare(true);
       window.setTimeout(() => setCopiedShare(false), 2000);
     }
@@ -543,6 +786,12 @@ export function App() {
     (g: NormalizedGame) =>
       isFavoriteNba(g.away.abbr) || isFavoriteNba(g.home.abbr),
     [isFavoriteNba]
+  );
+
+  const isSoccerMatchFav = useCallback(
+    (m: NormalizedSoccerMatch) =>
+      isFavoriteSoccer(m.home.id) || isFavoriteSoccer(m.away.id),
+    [isFavoriteSoccer]
   );
 
   const rawNbaGames = nbaBoard?.games ?? [];
@@ -606,6 +855,84 @@ export function App() {
     };
   }, [nbaUpcoming, onlyFavorites, isNbaGameFav, todayBeijing]);
 
+  const rawSoccerMatches = soccerBoard?.matches ?? [];
+  const soccerDateMatches = useMemo(() => {
+    const source = onlyFavorites
+      ? rawSoccerMatches.filter(isSoccerMatchFav)
+      : rawSoccerMatches;
+    const stateOrder: Record<SoccerGameState, number> = { in: 0, pre: 1, post: 2 };
+
+    return [...source].sort((a, b) => {
+      if (stateOrder[a.state] !== stateOrder[b.state]) {
+        return stateOrder[a.state] - stateOrder[b.state];
+      }
+      const aFav = isSoccerMatchFav(a) ? 0 : 1;
+      const bFav = isSoccerMatchFav(b) ? 0 : 1;
+      if (aFav !== bFav) return aFav - bFav;
+      if (noSpoiler && a.state === 'post') {
+        const exDiff = (b.excitement?.score ?? 0) - (a.excitement?.score ?? 0);
+        if (exDiff !== 0) return exDiff;
+      }
+      return a.startTimeIso.localeCompare(b.startTimeIso);
+    });
+  }, [rawSoccerMatches, onlyFavorites, noSpoiler, isSoccerMatchFav]);
+
+  const soccerUpcomingGrouped = useMemo(() => {
+    if (!soccerUpcoming) {
+      return {
+        liveList: [],
+        dateGroups: [],
+        recentFallbackList: [],
+        recentFallbackDate: null as string | null,
+        totalShown: 0,
+        rawTotal: 0,
+      };
+    }
+
+    const sortFavThenTime = (arr: NormalizedSoccerMatch[]) =>
+      [...arr].sort((a, b) => {
+        const aFav = isSoccerMatchFav(a) ? 0 : 1;
+        const bFav = isSoccerMatchFav(b) ? 0 : 1;
+        if (aFav !== bFav) return aFav - bFav;
+        return a.startTimeIso.localeCompare(b.startTimeIso);
+      });
+
+    const rawLive = soccerUpcoming.liveMatches;
+    const liveList = sortFavThenTime(
+      onlyFavorites ? rawLive.filter(isSoccerMatchFav) : rawLive
+    );
+
+    let shownUpcoming = 0;
+    const dateGroups = soccerUpcoming.upcomingGroups
+      .map((grp) => {
+        const filtered = onlyFavorites
+          ? grp.matches.filter(isSoccerMatchFav)
+          : grp.matches;
+        shownUpcoming += filtered.length;
+        const meta = formatBeijingDateMeta(grp.date, todayBeijing);
+        return {
+          date: grp.date,
+          meta,
+          items: sortFavThenTime(filtered),
+        };
+      })
+      .filter((grp) => grp.items.length > 0);
+
+    const rawRecent = soccerUpcoming.recentCompletedMatches;
+    const recentFallbackList = sortFavThenTime(
+      onlyFavorites ? rawRecent.filter(isSoccerMatchFav) : rawRecent
+    );
+
+    return {
+      liveList,
+      dateGroups,
+      recentFallbackList,
+      recentFallbackDate: soccerUpcoming.recentCompletedDate,
+      totalShown: liveList.length + shownUpcoming,
+      rawTotal: rawLive.length + soccerUpcoming.totalUpcoming,
+    };
+  }, [soccerUpcoming, onlyFavorites, isSoccerMatchFav, todayBeijing]);
+
   const rawLolMatches = lolSched?.matches ?? [];
   const lolGrouped = useMemo(() => {
     const isMatchFav = (m: LolMatchCardData) =>
@@ -649,23 +976,33 @@ export function App() {
     return { liveList, dateGroups, totalShown: matches.length };
   }, [rawLolMatches, onlyFavorites, lolStatusFilter, isFavoriteLol, todayBeijing]);
 
-  // Desktop Left/Right arrow shortcut for NBA dates
+  // Desktop Left/Right arrow shortcut for NBA & Soccer dates
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
-        sport !== 'nba' ||
+        (sport !== 'nba' && sport !== 'soccer') ||
         selectedNbaGame ||
         inspectedNbaTeam ||
         inspectedNbaPlayer ||
+        selectedSoccerMatch ||
+        inspectedSoccerClub ||
         authModalOpen ||
         view !== 'scores'
       ) {
         return;
       }
       if (e.key === 'ArrowLeft') {
-        setSelectedDate((d) => addDays(d ?? todayBeijing, -1));
+        if (sport === 'nba') {
+          setSelectedDate((d) => addDays(d ?? todayBeijing, -1));
+        } else {
+          setSoccerDate((d) => addDays(d ?? todayBeijing, -1));
+        }
       } else if (e.key === 'ArrowRight') {
-        setSelectedDate((d) => addDays(d ?? todayBeijing, 1));
+        if (sport === 'nba') {
+          setSelectedDate((d) => addDays(d ?? todayBeijing, 1));
+        } else {
+          setSoccerDate((d) => addDays(d ?? todayBeijing, 1));
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -675,24 +1012,38 @@ export function App() {
     selectedNbaGame,
     inspectedNbaTeam,
     inspectedNbaPlayer,
+    selectedSoccerMatch,
+    inspectedSoccerClub,
     authModalOpen,
     view,
     todayBeijing,
   ]);
 
-  const lastPulseAt = sport === 'nba' ? nbaPulse : lolPulse;
+  const lastPulseAt =
+    sport === 'nba' ? nbaPulse : sport === 'soccer' ? soccerPulse : lolPulse;
   const isNbaUpcomingMode = sport === 'nba' && selectedDate === null;
+  const isSoccerUpcomingMode = sport === 'soccer' && soccerDate === null;
+
   const liveMatchCount =
     sport === 'nba'
       ? selectedDate === null
         ? nbaUpcoming?.liveCount ?? 0
         : nbaBoard?.liveCount ?? 0
+      : sport === 'soccer'
+      ? soccerDate === null
+        ? soccerUpcoming?.liveCount ?? 0
+        : soccerBoard?.liveCount ?? 0
       : lolSched?.liveCount ?? 0;
+
   const totalMatchCount =
     sport === 'nba'
       ? selectedDate === null
         ? nbaUpcomingGrouped.totalShown
         : rawNbaGames.length
+      : sport === 'soccer'
+      ? soccerDate === null
+        ? soccerUpcomingGrouped.totalShown || soccerUpcomingGrouped.recentFallbackList.length
+        : rawSoccerMatches.length
       : lolGrouped.totalShown;
 
   // ==========================================================
@@ -712,16 +1063,20 @@ export function App() {
       return;
     }
 
+    if (selectedSoccerMatch && selectedSoccerMatch.state === 'in') {
+      document.title = `🔴 ${selectedSoccerMatch.statusText} ${selectedSoccerMatch.home.nameCn} ${
+        selectedSoccerMatch.home.score ?? 0
+      }-${selectedSoccerMatch.away.score ?? 0} ${selectedSoccerMatch.away.nameCn} · SportsFlow`;
+      return;
+    }
+
     if (selectedLolMatch && selectedLolMatch.state === 'inProgress') {
       const r = selectedLolMatch.liveRift;
-      const riftNote = r
-        ? ` (${r.blueKills}:${r.redKills})`
-        : '';
+      const riftNote = r ? ` (${r.blueKills}:${r.redKills})` : '';
       document.title = `🔴 ${selectedLolMatch.statusText} ${selectedLolMatch.teamA.code} ${selectedLolMatch.teamA.gameWins}-${selectedLolMatch.teamB.gameWins} ${selectedLolMatch.teamB.code}${riftNote} · SportsFlow`;
       return;
     }
 
-    // Prioritize any live favorite game on active sport
     if (sport === 'nba') {
       const allLiveNba =
         selectedDate === null
@@ -732,6 +1087,19 @@ export function App() {
         document.title = `🔴 ${favLive.statusText} ${favLive.away.nameCn} ${
           favLive.away.score ?? 0
         }-${favLive.home.score ?? 0} ${favLive.home.nameCn} · SportsFlow`;
+        return;
+      }
+    } else if (sport === 'soccer') {
+      const allLiveSoccer =
+        soccerDate === null
+          ? soccerUpcoming?.liveMatches ?? []
+          : rawSoccerMatches.filter((m) => m.state === 'in');
+      const favLiveSoccer =
+        allLiveSoccer.find(isSoccerMatchFav) || allLiveSoccer[0];
+      if (favLiveSoccer) {
+        document.title = `🔴 ${favLiveSoccer.statusText} ${favLiveSoccer.home.nameCn} ${
+          favLiveSoccer.home.score ?? 0
+        }-${favLiveSoccer.away.score ?? 0} ${favLiveSoccer.away.nameCn} · SportsFlow`;
         return;
       }
     } else {
@@ -746,17 +1114,22 @@ export function App() {
       }
     }
 
-    document.title = 'SportsFlow · NBA & LOL 极速实时赛事流';
+    document.title = 'SportsFlow · NBA · 足球 · LOL 极速实时赛事流';
   }, [
     noSpoiler,
     sport,
     selectedDate,
+    soccerDate,
     selectedNbaGame,
+    selectedSoccerMatch,
     selectedLolMatch,
     nbaUpcoming?.liveGames,
+    soccerUpcoming?.liveMatches,
     rawNbaGames,
+    rawSoccerMatches,
     rawLolMatches,
     isNbaGameFav,
+    isSoccerMatchFav,
     isFavoriteLol,
   ]);
 
@@ -765,7 +1138,7 @@ export function App() {
       {/* Sticky Minimalist Glass Header */}
       <header className="sticky top-0 z-30 w-full overflow-x-clip border-b border-zinc-200/75 bg-zinc-50/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl dark:border-zinc-800/80 dark:bg-zinc-950/90">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 px-3 py-2 sm:gap-2 sm:px-6 sm:py-3">
-          {/* Brand + NBA / LOL Sport Switcher */}
+          {/* Brand + NBA / 足球 / LOL Sport Switcher */}
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <div className="flex items-center gap-2.5">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-[11px] font-black tracking-tighter text-white shadow-2xs sm:h-8 sm:w-8 sm:rounded-xl sm:text-xs dark:bg-white dark:text-zinc-950">
@@ -782,6 +1155,7 @@ export function App() {
               {(
                 [
                   { id: 'nba', label: 'NBA' },
+                  { id: 'soccer', label: '足球' },
                   { id: 'lol', label: 'LOL' },
                 ] as const
               ).map((item) => {
@@ -845,15 +1219,15 @@ export function App() {
               })}
             </div>
 
-            {/* Global Anti-Spoiler Toggle (covers both NBA & LOL BO3/BO5!) */}
+            {/* Global Anti-Spoiler Toggle (covers NBA, Football & LOL!) */}
             <button
               type="button"
               onClick={() => setNoSpoiler((v) => !v)}
               aria-label={noSpoiler ? '关闭防剧透模式' : '开启防剧透模式'}
               title={
                 noSpoiler
-                  ? '防剧透已开启：隐藏 NBA 比分与 LOL 大比分/决胜局数'
-                  : '开启防剧透模式：隐藏完赛/直播比分与系列赛局数，安心补看'
+                  ? '防剧透已开启：隐藏 NBA / 足球 / LOL 比分与关键赛果'
+                  : '开启防剧透模式：隐藏完赛/直播比分与进球详情，安心补看'
               }
               className={`flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-bold whitespace-nowrap transition active:scale-95 sm:h-auto sm:w-auto sm:px-3 sm:py-1.5 ${
                 noSpoiler
@@ -936,15 +1310,29 @@ export function App() {
           </div>
         </div>
 
-        {/* Sub-Strip: DateStrip for NBA, RegionStrip for LOL */}
+        {/* Sub-Strip: DateStrip for NBA, LeagueStrip+DateStrip for Football, RegionStrip for LOL */}
         {view === 'scores' && (
           <div className="mx-auto max-w-6xl border-t border-zinc-200/50 px-2.5 sm:px-6 dark:border-zinc-800/60">
             {sport === 'nba' ? (
               <DateStrip
+                key="nba-dates"
                 selectedDate={selectedDate}
                 todayDate={todayBeijing}
                 onSelectDate={handleSelectNbaDate}
               />
+            ) : sport === 'soccer' ? (
+              <div className="divide-y divide-zinc-200/45 dark:divide-zinc-800/55">
+                <SoccerLeagueStrip
+                  league={soccerLeague}
+                  onSelectLeague={handleSelectSoccerLeague}
+                />
+                <DateStrip
+                  key="soccer-dates"
+                  selectedDate={soccerDate}
+                  todayDate={todayBeijing}
+                  onSelectDate={setSoccerDate}
+                />
+              </div>
             ) : (
               <LolRegionStrip
                 region={lolRegion}
@@ -969,6 +1357,10 @@ export function App() {
                       {liveMatchCount} 场进行中
                       {isNbaUpcomingMode && nbaUpcoming && nbaUpcoming.totalUpcoming > 0
                         ? ` · 接下来 ${nbaUpcoming.totalUpcoming} 场`
+                        : isSoccerUpcomingMode &&
+                          soccerUpcoming &&
+                          soccerUpcoming.totalUpcoming > 0
+                        ? ` · 接下来 ${soccerUpcoming.totalUpcoming} 场`
                         : ''}
                     </span>
                   </span>
@@ -976,8 +1368,14 @@ export function App() {
                   <span className="font-medium tabular-nums">
                     {isNbaUpcomingMode
                       ? `接下来共 ${totalMatchCount} 场待开赛`
+                      : isSoccerUpcomingMode
+                      ? soccerUpcomingGrouped.totalShown > 0
+                        ? `接下来共 ${soccerUpcomingGrouped.totalShown} 场绿茵焦点战`
+                        : `最近一轮共 ${soccerUpcomingGrouped.recentFallbackList.length} 场完赛战报`
                       : sport === 'nba' && selectedDate
                       ? `${formatBeijingDateMeta(selectedDate, todayBeijing).monthDay} · 共 ${totalMatchCount} 场比赛`
+                      : sport === 'soccer' && soccerDate
+                      ? `${formatBeijingDateMeta(soccerDate, todayBeijing).monthDay} · 共 ${totalMatchCount} 场足球赛`
                       : `共 ${totalMatchCount} 场系列赛`}
                   </span>
                 ) : (
@@ -988,6 +1386,16 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setSelectedDate(null)}
+                    className="text-xs font-semibold whitespace-nowrap text-zinc-500 underline-offset-2 transition hover:text-zinc-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100"
+                  >
+                    ← 返回近期流
+                  </button>
+                )}
+
+                {sport === 'soccer' && soccerDate !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setSoccerDate(null)}
                     className="text-xs font-semibold whitespace-nowrap text-zinc-500 underline-offset-2 transition hover:text-zinc-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100"
                   >
                     ← 返回近期流
@@ -1050,6 +1458,33 @@ export function App() {
                     </button>
                   )}
 
+                {isSoccerUpcomingMode &&
+                  soccerHistoryBlocks.length === 0 &&
+                  soccerUpcomingGrouped.totalShown > 0 &&
+                  soccerUpcoming?.recentCompletedDate &&
+                  soccerUpcoming.recentCompletedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void loadPreviousSoccerMatchday();
+                      }}
+                      title="展开最近完赛足球比赛日"
+                      className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium whitespace-nowrap text-zinc-400 transition hover:bg-zinc-200/60 hover:text-zinc-700 sm:px-2.5 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                    >
+                      <History className="h-3.5 w-3.5 shrink-0" />
+                      <span className="sm:hidden">近期赛果</span>
+                      <span className="hidden sm:inline">
+                        {
+                          formatBeijingDateMeta(
+                            soccerUpcoming.recentCompletedDate,
+                            todayBeijing
+                          ).monthDay
+                        }
+                        赛果 ({soccerUpcoming.recentCompletedCount})
+                      </span>
+                    </button>
+                  )}
+
                 {activeFavCount > 0 && (
                   <button
                     type="button"
@@ -1071,7 +1506,13 @@ export function App() {
 
                 <button
                   type="button"
-                  onClick={sport === 'nba' ? refreshNba : refreshLol}
+                  onClick={
+                    sport === 'nba'
+                      ? refreshNba
+                      : sport === 'soccer'
+                      ? refreshSoccer
+                      : refreshLol
+                  }
                   className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap text-zinc-500 transition hover:bg-zinc-200/60 hover:text-zinc-800 sm:gap-1.5 sm:px-2.5 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                 >
                   <RefreshCw key={lastPulseAt} className="h-3.5 w-3.5 shrink-0" />
@@ -1233,6 +1674,316 @@ export function App() {
                   </motion.div>
                 </div>
               )
+            ) : sport === 'soccer' ? (
+              /* ==================== FOOTBALL (UCL & TOP 5 LEAGUES) SCORES VIEW ==================== */
+              soccerDate === null ? (
+                soccerLoading && !soccerUpcoming ? (
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <div
+                        key={i}
+                        className="h-52 animate-pulse rounded-3xl border border-zinc-200/60 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+                      />
+                    ))}
+                  </div>
+                ) : soccerError && !soccerUpcoming ? (
+                  <div className="rounded-3xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-600 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
+                    <p>{soccerError}</p>
+                    <button
+                      type="button"
+                      onClick={refreshSoccer}
+                      className="mt-3 rounded-full bg-rose-600 px-4 py-1.5 text-xs font-semibold text-white"
+                    >
+                      重试
+                    </button>
+                  </div>
+                ) : soccerUpcomingGrouped.totalShown === 0 &&
+                  soccerUpcomingGrouped.recentFallbackList.length === 0 &&
+                  soccerHistoryBlocks.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-200 bg-white/50 py-16 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
+                    <p className="text-base font-bold text-zinc-700 dark:text-zinc-300">
+                      {onlyFavorites
+                        ? '近期暂无你关注的足球俱乐部赛事'
+                        : '近期暂无排定的该项足球赛事'}
+                    </p>
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                      {onlyFavorites && (
+                        <button
+                          type="button"
+                          onClick={() => setOnlyFavorites(false)}
+                          className="rounded-full bg-zinc-900 px-4 py-2 text-xs font-bold text-white dark:bg-white dark:text-zinc-950"
+                        >
+                          查看全部赛事
+                        </button>
+                      )}
+                      {soccerLeague !== 'all' && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectSoccerLeague('all')}
+                          className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                        >
+                          切换到精选全局
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <motion.div
+                    key={`soccer-upcoming-${soccerLeague}-${onlyFavorites ? 'fav' : 'all'}`}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18 }}
+                    className="space-y-6"
+                  >
+                    {/* Expanded History Matchdays */}
+                    {soccerHistoryBlocks.length > 0 && (
+                      <div className="space-y-5">
+                        <div className="flex items-center justify-between rounded-2xl border border-zinc-200/75 bg-white/80 px-4 py-2.5 text-xs dark:border-zinc-800 dark:bg-zinc-900/75">
+                          <div className="flex items-center gap-2 font-bold text-zinc-700 dark:text-zinc-200">
+                            <History className="h-3.5 w-3.5 text-zinc-400" />
+                            <span>已展开近期完赛比赛日</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {soccerHasMoreHistory && (
+                              <button
+                                type="button"
+                                disabled={soccerHistoryLoading}
+                                onClick={() => void loadPreviousSoccerMatchday()}
+                                className="rounded-full bg-zinc-100 px-3 py-1 font-semibold text-zinc-700 hover:bg-zinc-200 disabled:opacity-50 dark:bg-zinc-800 dark:text-zinc-200"
+                              >
+                                {soccerHistoryLoading ? '加载中…' : '↑ 再往前一轮'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={clearSoccerHistory}
+                              className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                            >
+                              收起
+                            </button>
+                          </div>
+                        </div>
+
+                        {soccerHistoryBlocks.map((blk) => {
+                          const meta = formatBeijingDateMeta(blk.date, todayBeijing);
+                          return (
+                            <section key={`hist-${blk.date}`} className="space-y-3">
+                              <div className="flex items-center gap-2.5 px-0.5">
+                                <span className="text-sm font-extrabold text-zinc-700 tabular-nums dark:text-zinc-300">
+                                  {meta.monthDay} · {meta.relative}完赛
+                                </span>
+                                <span className="text-xs font-medium text-zinc-400 tabular-nums">
+                                  {blk.matches.length} 场
+                                </span>
+                                <div className="h-px flex-1 bg-zinc-200/75 dark:bg-zinc-800" />
+                              </div>
+                              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                                {blk.matches.map((m) => (
+                                  <SoccerMatchCard
+                                    key={m.id}
+                                    match={m}
+                                    noSpoiler={noSpoiler}
+                                    onSelect={setSelectedSoccerMatch}
+                                    isFavoriteTeam={isFavoriteSoccer}
+                                    onToggleFavorite={toggleFavorite}
+                                    onInspectTeam={setInspectedSoccerClub}
+                                  />
+                                ))}
+                              </div>
+                            </section>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Live Matches */}
+                    {soccerUpcomingGrouped.liveList.length > 0 && (
+                      <section className="space-y-3">
+                        <div className="flex items-center gap-2 px-0.5 text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />
+                          <span>正在直播 · 绿茵实时比分与控球态势同步推送</span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                          {soccerUpcomingGrouped.liveList.map((m) => (
+                            <SoccerMatchCard
+                              key={m.id}
+                              match={m}
+                              noSpoiler={noSpoiler}
+                              onSelect={setSelectedSoccerMatch}
+                              isFavoriteTeam={isFavoriteSoccer}
+                              onToggleFavorite={toggleFavorite}
+                              onInspectTeam={setInspectedSoccerClub}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Upcoming Date Groups */}
+                    {soccerUpcomingGrouped.dateGroups.map((grp) => (
+                      <section key={grp.date} className="space-y-3">
+                        <div className="flex items-center gap-2.5 px-0.5">
+                          <span className="text-sm font-extrabold text-zinc-800 tabular-nums dark:text-zinc-200">
+                            {grp.meta.monthDay} · {grp.meta.relative}
+                          </span>
+                          <span className="text-xs font-medium text-zinc-400 tabular-nums dark:text-zinc-500">
+                            {grp.items.length} 场对决
+                          </span>
+                          <div className="h-px flex-1 bg-zinc-200/75 dark:bg-zinc-800" />
+                        </div>
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                          {grp.items.map((m) => (
+                            <SoccerMatchCard
+                              key={m.id}
+                              match={m}
+                              noSpoiler={noSpoiler}
+                              onSelect={setSelectedSoccerMatch}
+                              isFavoriteTeam={isFavoriteSoccer}
+                              onToggleFavorite={toggleFavorite}
+                              onInspectTeam={setInspectedSoccerClub}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    ))}
+
+                    {/* Tournament Off-Week Fallback (e.g. UCL between bi-weekly matchdays) */}
+                    {soccerUpcomingGrouped.totalShown === 0 &&
+                      soccerUpcomingGrouped.recentFallbackList.length > 0 && (
+                        <section className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-500/20 bg-blue-500/[0.04] px-4 py-2.5 text-xs text-zinc-600 dark:border-blue-400/20 dark:bg-blue-400/[0.06] dark:text-zinc-300">
+                            <span>
+                              本周处于赛程间歇期，已为你自动呈现最近一轮（
+                              {soccerUpcomingGrouped.recentFallbackDate
+                                ? formatBeijingDateMeta(
+                                    soccerUpcomingGrouped.recentFallbackDate,
+                                    todayBeijing
+                                  ).monthDay
+                                : '上轮'}
+                              ）完整战报
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setView('standings')}
+                              className="font-extrabold text-blue-600 hover:underline dark:text-blue-400"
+                            >
+                              查看积分与射手榜 →
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                            {soccerUpcomingGrouped.recentFallbackList.map((m) => (
+                              <SoccerMatchCard
+                                key={m.id}
+                                match={m}
+                                noSpoiler={noSpoiler}
+                                onSelect={setSelectedSoccerMatch}
+                                isFavoriteTeam={isFavoriteSoccer}
+                                onToggleFavorite={toggleFavorite}
+                                onInspectTeam={setInspectedSoccerClub}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      )}
+                  </motion.div>
+                )
+              ) : soccerLoading && !soccerBoard ? (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="h-52 animate-pulse rounded-3xl border border-zinc-200/60 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+                    />
+                  ))}
+                </div>
+              ) : soccerError && !soccerBoard ? (
+                <div className="rounded-3xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-600 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
+                  <p>{soccerError}</p>
+                  <button
+                    type="button"
+                    onClick={refreshSoccer}
+                    className="mt-3 rounded-full bg-rose-600 px-4 py-1.5 text-xs font-semibold text-white"
+                  >
+                    重试
+                  </button>
+                </div>
+              ) : soccerDateMatches.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-200 bg-white/50 py-16 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
+                  <p className="text-base font-bold text-zinc-700 dark:text-zinc-300">
+                    {onlyFavorites && rawSoccerMatches.length > 0
+                      ? '该日暂无你关注的足球俱乐部比赛'
+                      : '该日暂无所选足球联赛安排'}
+                  </p>
+                  <p className="mt-1.5 text-xs text-zinc-400 dark:text-zinc-500">
+                    （欧冠通常于周三/周四凌晨进行，五大联赛集中于周六至周一）
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                    {onlyFavorites && rawSoccerMatches.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyFavorites(false)}
+                        className="rounded-full bg-zinc-900 px-4 py-2 text-xs font-bold text-white dark:bg-white dark:text-zinc-950"
+                      >
+                        查看当日全部比赛 ({rawSoccerMatches.length})
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setSoccerDate(null)}
+                          className="rounded-full bg-zinc-900 px-4 py-2 text-xs font-bold text-white dark:bg-white dark:text-zinc-950"
+                        >
+                          查看近期焦点赛程
+                        </button>
+                        {soccerLeague !== 'all' && (
+                          <button
+                            type="button"
+                            onClick={() => handleSelectSoccerLeague('all')}
+                            className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                          >
+                            看当日全部六大赛事
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setSoccerDate(addDays(soccerDate, -1))}
+                          className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                        >
+                          ← 看前一天
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSoccerDate(addDays(soccerDate, 1))}
+                          className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                        >
+                          看后一天 →
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <motion.div
+                  key={`soccer-${soccerDate}-${soccerLeague}-${onlyFavorites ? 'fav' : 'all'}`}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.18 }}
+                  className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+                >
+                  {soccerDateMatches.map((m) => (
+                    <SoccerMatchCard
+                      key={m.id}
+                      match={m}
+                      noSpoiler={noSpoiler}
+                      onSelect={setSelectedSoccerMatch}
+                      isFavoriteTeam={isFavoriteSoccer}
+                      onToggleFavorite={toggleFavorite}
+                      onInspectTeam={setInspectedSoccerClub}
+                    />
+                  ))}
+                </motion.div>
+              )
             ) : /* ==================== LOL SCORES VIEW ==================== */ lolLoading &&
               !lolSched ? (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -1346,6 +2097,17 @@ export function App() {
             onInspectTeam={setInspectedNbaTeam}
             onInspectPlayer={setInspectedNbaPlayer}
           />
+        ) : sport === 'soccer' ? (
+          <SoccerStandingsView
+            league={soccerStandingsLeague}
+            onSelectLeague={setSoccerStandingsLeague}
+            data={soccerStandings}
+            loading={soccerStandingsLoading}
+            error={soccerStandingsError}
+            isFavoriteTeam={isFavoriteSoccer}
+            onToggleFavorite={toggleFavorite}
+            onInspectTeam={setInspectedSoccerClub}
+          />
         ) : (
           <LolStandingsView
             data={lolStandings}
@@ -1367,7 +2129,7 @@ export function App() {
           <span className="text-zinc-300 dark:text-zinc-700">/</span>
           <span>©️Galaxy_Ron</span>
           <span className="rounded-full border border-zinc-200/80 bg-zinc-100/80 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-            v1.7.0
+            v1.8.0
           </span>
         </div>
       </footer>
@@ -1389,7 +2151,7 @@ export function App() {
         copiedShare={copiedShare}
       />
 
-      {/* NBA Team Hub Sheet (z-[55], stacks above GameDetailSheet & below PlayerTrendSheet) */}
+      {/* NBA Team Hub Sheet */}
       <NbaTeamSheet
         seed={inspectedNbaTeam}
         noSpoiler={noSpoiler}
@@ -1403,10 +2165,36 @@ export function App() {
         onClose={() => setInspectedNbaTeam(null)}
       />
 
-      {/* NBA Player Recent 10-Game Trend Sheet (z-[60]) */}
+      {/* NBA Player Recent 10-Game Trend Sheet */}
       <PlayerTrendSheet
         seed={inspectedNbaPlayer}
         onClose={() => setInspectedNbaPlayer(null)}
+      />
+
+      {/* Football Match Center Sheet (Timeline / Tactical Pitch / Stats / Form) */}
+      <SoccerDetailSheet
+        seedMatch={selectedSoccerMatch}
+        detail={soccerDetail}
+        loading={soccerDetailLoading}
+        error={soccerDetailError}
+        noSpoiler={noSpoiler}
+        onClose={() => setSelectedSoccerMatch(null)}
+        onInspectTeam={setInspectedSoccerClub}
+        onShareLink={copyShareLink}
+        copiedShare={copiedShare}
+      />
+
+      {/* Football Club Hub Sheet (z-[55], stacks above SoccerDetailSheet) */}
+      <SoccerTeamSheet
+        seed={inspectedSoccerClub}
+        noSpoiler={noSpoiler}
+        isFavoriteTeam={isFavoriteSoccer}
+        onToggleFavorite={toggleFavorite}
+        onSelectMatchId={openSoccerMatchById}
+        onSwitchTeam={setInspectedSoccerClub}
+        onShareLink={copyShareLink}
+        copiedShare={copiedShare}
+        onClose={() => setInspectedSoccerClub(null)}
       />
 
       {/* LOL 5v5 Lane & Gold Detail Sheet */}

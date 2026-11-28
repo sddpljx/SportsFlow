@@ -46,7 +46,7 @@ db.exec(`
 
   CREATE TABLE IF NOT EXISTS user_favorites (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    sport TEXT NOT NULL CHECK(sport IN ('nba', 'lol')),
+    sport TEXT NOT NULL CHECK(sport IN ('nba', 'lol', 'soccer')),
     team_key TEXT NOT NULL,
     team_name TEXT NOT NULL,
     team_logo TEXT NOT NULL DEFAULT '',
@@ -57,6 +57,35 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_favorites_user
     ON user_favorites(user_id, created_at DESC);
 `);
+
+// Safe idempotent migration for pre-v1.8 databases where user_favorites CHECK lacked 'soccer'
+const favTableSqlRow = db
+  .query<{ sql: string }, []>(
+    `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_favorites'`
+  )
+  .get();
+
+if (favTableSqlRow?.sql && !favTableSqlRow.sql.includes("'soccer'")) {
+  db.exec(`
+    BEGIN IMMEDIATE;
+    CREATE TABLE user_favorites_v2 (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      sport TEXT NOT NULL CHECK(sport IN ('nba', 'lol', 'soccer')),
+      team_key TEXT NOT NULL,
+      team_name TEXT NOT NULL,
+      team_logo TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, sport, team_key)
+    );
+    INSERT INTO user_favorites_v2 (user_id, sport, team_key, team_name, team_logo, created_at)
+      SELECT user_id, sport, team_key, team_name, team_logo, created_at FROM user_favorites;
+    DROP TABLE user_favorites;
+    ALTER TABLE user_favorites_v2 RENAME TO user_favorites;
+    CREATE INDEX IF NOT EXISTS idx_favorites_user
+      ON user_favorites(user_id, created_at DESC);
+    COMMIT;
+  `);
+}
 
 const FOURTEEN_DAYS_MS = 14 * 24 * 3600 * 1000;
 

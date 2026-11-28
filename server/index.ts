@@ -17,10 +17,18 @@ import {
   getLolSchedule,
   getLolStandings,
 } from './adapters/riot-lol';
+import {
+  getSoccerMatchDetail,
+  getSoccerScoreboardByBeijingDate,
+  getSoccerStandings,
+  getSoccerTeamHub,
+  getSoccerUpcoming,
+} from './adapters/espn-soccer';
 import { authApp } from './auth';
 import { apiCache } from './cache';
 import { streamHub } from './stream-hub';
 import type { LolRegionFilter } from '../src/types/lol';
+import type { SoccerLeagueFilter, SoccerLeagueKey } from '../src/types/soccer';
 
 const app = new Hono();
 
@@ -38,7 +46,7 @@ app.get('/api/health', (c) =>
   c.json({
     ok: true,
     service: 'newsflow-gateway',
-    sports: ['nba', 'lol'],
+    sports: ['nba', 'soccer', 'lol'],
     todayBeijing: getTodayBeijingDate(),
     uptimeSec: Math.round(process.uptime()),
     cache: apiCache.stats(),
@@ -329,6 +337,176 @@ app.get('/api/lol/stream', (c) => {
       if (closed) return;
       closed = true;
       unsubSched();
+      unsubDetail?.();
+    };
+
+    stream.onAbort(cleanup);
+
+    try {
+      while (!closed) {
+        await stream.sleep(15_000);
+        if (!closed) {
+          enqueueSSE({ event: 'ping', data: 'ok' });
+        }
+      }
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+// ============================================================
+// Football (UCL & Top 5 European Leagues) Endpoints
+// ============================================================
+app.get('/api/soccer/upcoming', async (c) => {
+  const league = (c.req.query('league') || 'all') as SoccerLeagueFilter;
+  const simulate = c.req.query('simulate') === '1';
+  try {
+    const data = await getSoccerUpcoming(league, simulate);
+    return c.json(data);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load upcoming football fixtures' }, 502);
+  }
+});
+
+app.get('/api/soccer/scoreboard', async (c) => {
+  const date = c.req.query('date') || getTodayBeijingDate();
+  const league = (c.req.query('league') || 'all') as SoccerLeagueFilter;
+  const simulate = c.req.query('simulate') === '1';
+  try {
+    const data = await getSoccerScoreboardByBeijingDate(date, league, simulate);
+    return c.json(data);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load football scoreboard' }, 502);
+  }
+});
+
+app.get('/api/soccer/game/:id', async (c) => {
+  const id = c.req.param('id');
+  const simulate = c.req.query('simulate') === '1';
+  try {
+    const detail = await getSoccerMatchDetail(id, simulate);
+    return c.json(detail);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load football match detail' }, 502);
+  }
+});
+
+app.get('/api/soccer/standings', async (c) => {
+  const league = (c.req.query('league') || 'ucl') as SoccerLeagueKey;
+  try {
+    const data = await getSoccerStandings(league);
+    return c.json(data);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load football standings' }, 502);
+  }
+});
+
+app.get('/api/soccer/team/:id', async (c) => {
+  const id = c.req.param('id');
+  try {
+    const hub = await getSoccerTeamHub(id);
+    return c.json(hub);
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to load football club hub' }, 502);
+  }
+});
+
+app.get('/api/soccer/stream', (c) => {
+  const mode = c.req.query('mode') === 'upcoming' ? 'upcoming' : 'date';
+  const date = c.req.query('date') || getTodayBeijingDate();
+  const league = (c.req.query('league') || 'all') as SoccerLeagueFilter;
+  const simulate = c.req.query('simulate') === '1';
+  const watchGameId = c.req.query('gameId') || '';
+  const modeTag = simulate ? 'sim' : 'real';
+
+  return streamSSE(c, async (stream) => {
+    let closed = false;
+    let writeQueue = Promise.resolve();
+
+    const enqueueSSE = (msg: { event: string; id?: string; data: string }) => {
+      if (closed) return;
+      writeQueue = writeQueue
+        .then(async () => {
+          if (!closed) {
+            await stream.writeSSE(msg);
+          }
+        })
+        .catch(() => {
+          closed = true;
+        });
+    };
+
+    const unsubBoard =
+      mode === 'upcoming'
+        ? streamHub.subscribe(
+            {
+              key: `soccer:upcoming:${league}:${modeTag}`,
+              eventName: 'soccerUpcoming',
+              fetcher: () => getSoccerUpcoming(league, simulate, { allowStale: false }),
+              resolveIntervalMs: (up) => {
+                if (simulate) return 2200;
+                return up.liveCount > 0 ? 10_000 : 60_000;
+              },
+            },
+            (event, payloadJson, seq) => {
+              enqueueSSE({ event, id: String(seq), data: payloadJson });
+            },
+            (errMessage) => {
+              enqueueSSE({
+                event: 'streamError',
+                data: JSON.stringify({ message: errMessage }),
+              });
+            }
+          )
+        : streamHub.subscribe(
+            {
+              key: `soccer:board:${date}:${league}:${modeTag}`,
+              eventName: 'soccerScoreboard',
+              fetcher: () =>
+                getSoccerScoreboardByBeijingDate(date, league, simulate, {
+                  allowStale: false,
+                }),
+              resolveIntervalMs: (board) => {
+                if (simulate) return 2200;
+                if (board.immutable) return null;
+                return board.liveCount > 0 ? 10_000 : 60_000;
+              },
+            },
+            (event, payloadJson, seq) => {
+              enqueueSSE({ event, id: String(seq), data: payloadJson });
+            },
+            (errMessage) => {
+              enqueueSSE({
+                event: 'streamError',
+                data: JSON.stringify({ message: errMessage }),
+              });
+            }
+          );
+
+    const unsubDetail = watchGameId
+      ? streamHub.subscribe(
+          {
+            key: `soccer:game:${watchGameId}:${modeTag}`,
+            eventName: 'soccerDetail',
+            fetcher: () =>
+              getSoccerMatchDetail(watchGameId, simulate, { allowStale: false }),
+            resolveIntervalMs: (detail) => {
+              if (simulate) return 2200;
+              if (detail.match.state === 'post') return null;
+              return detail.match.state === 'in' ? 10_000 : 60_000;
+            },
+          },
+          (event, payloadJson, seq) => {
+            enqueueSSE({ event, id: String(seq), data: payloadJson });
+          }
+        )
+      : null;
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      unsubBoard();
       unsubDetail?.();
     };
 
