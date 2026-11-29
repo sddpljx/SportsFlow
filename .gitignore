@@ -18,3 +18,10 @@ data/
 # Logs & OS files
 *.log
 .DS_Store
+
+# Personal server / deployment scripts & local agent instructions
+AGENTS.md
+AGENTS.local.md
+deploy*.sh
+scripts/deploy*
+*.local.sh

@@ -36,7 +36,7 @@
   3. **核心球星赛季场均对位卡**：自动提取双方赛季头号得分/组织核心进行赛前纸面数据对位，点击可直接联动 `PlayerTrendSheet` 查看近 10 场状态。
 - **数据源与实现要点**：
   - 直接复用 ESPN `summary?event={id}` 返回的 `injuries`、`leaders`、`seasonseries`、`standings` / `predictor` 字段（无需额外密钥）。
-  - 注意遵循 `AGENTS.md` 缓存规范：扩展 `GameDetailResponse` 字段时同步递增缓存键版本（如 `nba:detail:v5:${eventId}`）。
+  - 注意遵循缓存版本规范：扩展 `GameDetailResponse` 字段时同步递增缓存键版本（如 `nba:detail:v5:${eventId}`）。
 
 ---
 
