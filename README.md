@@ -9,6 +9,18 @@
 
 ---
 
+## 界面预览
+
+![SportsFlow NBA 看板与当日高光球星](./docs/screenshots/nba-scoreboard.png)
+
+| NBA 球星六维雷达 PK & 比赛详情 | 足球 90 分钟攻防动量轴 & 实况回放 |
+| :---: | :---: |
+| ![NBA 球星六维雷达 PK](./docs/screenshots/nba-star-radar.png) | ![足球 90 分钟攻防动量轴](./docs/screenshots/soccer-momentum.png) |
+| **LoL 电竞经济差曲线 & 战略资源对比** | **深色模式 & `Cmd+K` 跨赛事全局检索** |
+| ![LoL 电竞经济差曲线](./docs/screenshots/lol-gold-curve.png) | ![深色模式与全局检索](./docs/screenshots/dark-command-search.png) |
+
+---
+
 ## 项目简介
 
 **SportsFlow** 是一个基于 **Bun + Hono + SQLite + SSE + React 19 + Tailwind CSS v4** 构建的全栈实时体育与电竞看板。项目面向希望以高效率追踪多项目赛况、补看比赛回放和查阅深度可视化数据的观赛用户：
@@ -88,7 +100,8 @@
 │   ├── hooks/                 # SSE 订阅与前端数据管理 Hooks
 │   └── types/                 # 前后端共享 TypeScript 类型定义
 └── docs/
-    └── nba-roadmap.md         # NBA 模块演进记录
+    ├── nba-roadmap.md         # NBA 模块演进记录
+    └── screenshots/           # README 界面预览截图
 ```
 
 ---
